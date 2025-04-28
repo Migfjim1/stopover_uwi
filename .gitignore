@@ -48,8 +48,5 @@ po/*~
 # RStudio Connect folder
 rsconnect/
 
-# ignore raw data folder
-raw_data/
-
 # .DS_Store
 .DS_Store
