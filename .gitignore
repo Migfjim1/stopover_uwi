@@ -50,3 +50,9 @@ rsconnect/
 
 # .DS_Store
 .DS_Store
+
+# data and plots folders
+/data/*
+/plots/*
+/LICENSE
+
