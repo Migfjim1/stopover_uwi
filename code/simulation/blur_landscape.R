@@ -54,7 +54,7 @@ wind_df <- expand.grid(row = 1:nrow(u_mat), col = 1:ncol(u_mat)) %>%
 
 wind_df$z <- as.numeric(landscape)
 
-ggplot(wind_df, aes(col, row)) +
+p2 <- ggplot(wind_df, aes(col, row)) +
   geom_tile(aes(fill = mag)) +          # optional: color by magnitude
   geom_segment(aes(xend = xend, yend = yend),
                arrow = arrow(length = unit(0.2, "cm")),
@@ -105,8 +105,10 @@ compute_probs <- function(
   
   # direction vectors to neighbors
   dir_vecs <- t(sapply(neighbors, function(n) {
-    c( w$row[n] -w$row[idx], 
-       w$col[idx] -  w$col[n] )
+    c(
+      w$col[n] - w$col[idx],  # Δx: positive east
+      w$row[n] - w$row[idx]   # Δy: positive south (or north, just be consistent)
+    )
   }))
   
   # project flow onto neighbor directions
@@ -142,83 +144,50 @@ holdover <- landscape
 holdover[!is.na(holdover)] <- 0
 coords$cell_id <- wind_df$id[match(paste(coords$row, coords$col),
                                    paste(wind_df$row, wind_df$col))] 
-id_to_row <-cbind(
-  seq_len(nrow(coords)),
-  coords$cell_id
-)
 
-colnames(id_to_row) <- c("transition", "landscape")
 
-holdover <- numeric(nrow(coords))  # initialize output
 
-for (i in seq_len(nrow(transition_probs))) {
-  tmp_idx <- incoming_positions[[i]]
-  # 24:483 is all the interiors in this example.
-  #  will need to modify later.
-  focal_neighbors[which(focal_neighbors[,1] %in% tmp_idx[,1]),]
-  transition_locs <- as.matrix(
-    wind_df[which(wind_df$id %in% tmp_idx[,1]),1:3]
-  )
-  # Extract values for contributing cells
-  n_vals <- landscape[tmp_idx$incoming_cell]
-  if(any(is.na(n_vals))){
-    n_vals[is.na(n_vals)] <- 0  
+focal_global_ids <- focal_neighbors[, 1]                   # after you filtered out 'to_go'
+id_to_row <- setNames(seq_len(length(focal_global_ids)),  # row 1..nrow(transition_probs)
+                      as.character(focal_global_ids))     # names are the global ids (as strings)
+
+# --- allocate output (compressed, one per kept focal cell) ---
+holdover <- numeric(length(focal_global_ids))
+
+# --- main loop: iterate rows of transition_probs / focal_neighbors ---
+for (i in seq_along(holdover)) {
+  tmp <- incoming_positions[[i]]   # data.frame with columns incoming_cell (global id) and neighbor_col
+  
+  # map incoming global ids -> rows of transition_probs (NA for ghost / removed)
+  rows <- id_to_row[as.character(tmp$incoming_cell)]
+  rows <- as.integer(rows)         # convert from named vector slice to integer (NAs remain NA)
+  
+  # keep only contributors that are present in transition_probs
+  keep <- which(!is.na(rows))
+  if (length(keep) == 0L) {
+    holdover[i] <- 0
+    next
   }
   
+  # source values (use wind_df$z or landscape as global-indexed values)
+  n_vals <- wind_df$z[tmp$incoming_cell[keep]]
+  n_vals[is.na(n_vals)] <- 0
   
-  p_vals <- transition_probs[transition_locs]
+  # probability values: use matrix indexing with cbind(row_index, col_index)
+  p_vals <- transition_probs[cbind(rows[keep], tmp$neighbor_col[keep])]
   
   holdover[i] <- sum(n_vals * p_vals)
 }
 
-for(i in 1:nrow(transition_probs)){
-  tmp_idx <- as.matrix(incoming_positions[[i]])
-  
-  n_vals <- landscape[tmp_idx[,1]]
-  if(any(is.na(n_vals))){
-    n_vals[is.na(n_vals)] <- 0   
-  }
-  p_vals <- transition_probs[tmp_idx]
-  holdover[wind_df$id] <- sum(n_vals * p_vals)
-  
-}
+coords$longshot <- as.vector(holdover)
 
+ p3 <- ggplot(coords, aes(row, col, fill = longshot)) +
+   geom_tile(color = NA) +
+   scale_fill_viridis_c(option = "plasma", name = "Value") +
+   ggtitle("Blurred Landscape") +
+   coord_fixed(expand = FALSE) +
+   theme_minimal()
 
+ p1+p2+p3
 
-land_blur <- softmax_blur(landscape, u_field, v_field, beta = c(0,0.5,0.5), scale_factor = 10)
-
-# -----------------------------
-# 4. Prepare for plotting
-# -----------------------------
-
-df_blur <- coords; df_blur$z <- as.vector(land_blur)
-df_wind <- coords; df_wind$u <- as.vector(u_field); df_wind$v <- as.vector(v_field)
-
-# -----------------------------
-# 5. Plots
-# -----------------------------
-p1 <- ggplot(df_land, aes(x, y, fill = z)) +
-  geom_tile(color = NA) +
-  scale_fill_viridis_c(option = "plasma", name = "Value") +
-  ggtitle("Original Smiley Landscape") +
-  coord_fixed() +
-  theme_minimal()
-
-p2 <- ggplot(df_wind, aes(x, y)) +
-  geom_tile(fill = "white") +
-  geom_segment(aes(xend = x + u, yend = y + v),
-               arrow = arrow(length = unit(0.15, "cm")),
-               color = "red") +
-  ggtitle("Wind Field with Spring Bias") +
-  coord_fixed() +
-  theme_minimal()
-
-p3 <- ggplot(df_blur, aes(x, y, fill = z)) +
-  geom_tile(color = NA) +
-  scale_fill_viridis_c(option = "plasma", name = "Value") +
-  ggtitle("Blurred by Wind + Spring Bias (Softmax Multinomial)") +
-  coord_fixed() +
-  theme_minimal()
-
-# Display plots
-p1+ p2+ p3
+ 
