@@ -1,3 +1,5 @@
+library(ggplot2)
+library(patchwork)
 
 # make the smiley landscape and get the
 #  appropriate indexing vectors.
@@ -112,9 +114,9 @@ compute_probs <- function(
   }))
   
   # project flow onto neighbor directions
-  scores <- pmax(0, dir_vecs %*% c(fx, fy))
+  scores <- dir_vecs %*% c(fx, fy)
   scores[1] <- wind_df$focal_prob[idx]
-  scores[7:9] <- scores[7:9] - 1
+  scores[7:9] <- scores[7:9]
   # normalize to get probabilities
   probs <- exp(scores) / sum(exp(scores))
   return(probs)
@@ -137,7 +139,7 @@ transition_probs <- matrix(
 )
 
 row.names(transition_probs) <- focal_neighbors[,1]
-# Blue the landscape!
+# Blur the landscape!
 # To do this we need to have a secondary landscape to hold
 #  where all the other values go.
 holdover <- landscape
@@ -147,16 +149,18 @@ coords$cell_id <- wind_df$id[match(paste(coords$row, coords$col),
 
 
 
-focal_global_ids <- focal_neighbors[, 1]                   # after you filtered out 'to_go'
-id_to_row <- setNames(seq_len(length(focal_global_ids)),  # row 1..nrow(transition_probs)
-                      as.character(focal_global_ids))     # names are the global ids (as strings)
+focal_global_ids <- focal_neighbors[, 1]
+# names are the global ids (as strings)
+id_to_row <- setNames(seq_len(length(focal_global_ids)),  
+                      as.character(focal_global_ids))     
 
 # --- allocate output (compressed, one per kept focal cell) ---
 holdover <- numeric(length(focal_global_ids))
 
 # --- main loop: iterate rows of transition_probs / focal_neighbors ---
 for (i in seq_along(holdover)) {
-  tmp <- incoming_positions[[i]]   # data.frame with columns incoming_cell (global id) and neighbor_col
+  # data.frame with columns incoming_cell (global id) and neighbor_col
+  tmp <- incoming_positions[[i]]   
   
   # map incoming global ids -> rows of transition_probs (NA for ghost / removed)
   rows <- id_to_row[as.character(tmp$incoming_cell)]
@@ -179,9 +183,9 @@ for (i in seq_along(holdover)) {
   holdover[i] <- sum(n_vals * p_vals)
 }
 
-coords$longshot <- as.vector(holdover)
+coords$blurred <- as.vector(holdover)
 
- p3 <- ggplot(coords, aes(row, col, fill = longshot)) +
+ p3 <- ggplot(coords, aes(row, col, fill = blurred)) +
    geom_tile(color = NA) +
    scale_fill_viridis_c(option = "plasma", name = "Value") +
    ggtitle("Blurred Landscape") +

@@ -160,13 +160,13 @@ coords$z <- landscape[focal_neighbors[,1]]
 
 
 
-# p1 <- ggplot(coords, aes(row, col, fill = z)) +
-#   geom_tile(color = NA) +
-#   scale_fill_viridis_c(option = "plasma", name = "Value") +
-#   ggtitle("Original Smiley Landscape") +
-#   coord_fixed(expand = FALSE) +
-#   theme_minimal()
-# p1
+p1 <- ggplot(coords, aes(row, col, fill = z)) +
+  geom_tile(color = NA) +
+  scale_fill_viridis_c(option = "plasma", name = "Value") +
+  ggtitle("Original Smiley Landscape") +
+  coord_fixed(expand = FALSE) +
+  theme_minimal()
+
 
 
 rm(cx, cy, d2, eye, eye_r, eye1, eye2, i, j, mouth_cx, mouth_cy,
