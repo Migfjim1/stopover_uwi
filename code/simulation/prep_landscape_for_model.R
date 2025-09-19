@@ -117,7 +117,11 @@ data_list <- list(
   # covariate values for all cells (global grid, including border)
   wind_u = wind_df$u,
   wind_v = wind_df$v,
-  dir_vec = dir_vecs_array[1,,]
+  dir_vec = dir_vecs_array[1,,],
+  # start index for each destination cell in blur_structure
+  starts = starts,
+  # number of incoming neighbors for each destination cell
+  counts = counts
 )
 
 ## -----------------------------
@@ -138,11 +142,8 @@ data_list <- list(
   # total number of contributions (rows of blur_structure)
   n_source = length(blur_structure$source_index),
   # number of neighbors per cell (9 for all focal cells)
-  n_neighbors = max(blur_structure$neighbor_col),
-  # start index for each destination cell in blur_structure
-  starts = starts,
-  # number of incoming neighbors for each destination cell
-  counts = counts
+  n_neighbors = max(blur_structure$neighbor_col)
+
 )
 
 
@@ -160,6 +161,15 @@ extract_elements <- nimbleFunction(
   }
 )
 
+source(
+  "./code/simulation/nimble/nexrad.R"
+)
+first_try <- nimbleMCMC(
+  nimble_code,
+  data = data_list,
+  constants = constant_list,
+  niter = 30
+)
 
 
 ## -----------------------------
