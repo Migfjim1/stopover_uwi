@@ -22,7 +22,6 @@ nimble_code <- nimbleCode({
   #  sd = sd_latent
   #)
   #}
-  
   # 2. Wind / northward effect parameters,
   #  these end up getting multiplied by
   #  some direcitonal vectors so that
@@ -32,7 +31,6 @@ nimble_code <- nimbleCode({
     flow_x[gi] <- alpha_wind[1] * wind_u[gi]       
     flow_y[gi] <- alpha_wind[2] * wind_v[gi] + alpha_north
   }
-  
   # 3. Transition probabilities (softmax over neighbors)
   for (fi in 1:N) {
     # neighbors of focal cell i (indices into latent)
@@ -46,9 +44,9 @@ nimble_code <- nimbleCode({
       ]
     }
     # Softmax to get probabilities
-    sum_exp[fi] <- sum(exp(score[fi,1:n_neighbors]))
     for (j in 1:9) {
-      transition_prob[fi,j] <- exp(score[fi,j]) / sum_exp[fi]
+      transition_prob[fi,j] <- exp(score[fi,j]) / 
+        sum(exp(score[fi,1:n_neighbors]))
     }
   }
   
@@ -62,8 +60,10 @@ nimble_code <- nimbleCode({
           neighbor_col[starts[s]+j-1]
         ]
     }
-    blurred[s] <- sum(tmp_mu[s,1:counts[s]])
-    blurred_obs[s] ~ dnorm(blurred[s], sd = sd_obs)
+    blurred_obs[s] ~ dnorm(
+      sum(tmp_mu[s,1:counts[s]]),
+      sd = sd_obs
+    )
   }
   
 })
