@@ -1,3 +1,7 @@
+library(MCMCvis)
+library(ggplot2)
+library(sf)
+
 source("./code/simulation/make_landscape.R")
 source("./code/simulation/blur_landscape.R")
 
@@ -79,7 +83,10 @@ polys <- wind_df %>%
 
 # determine neighbors, a bit easier with a spatial
 #  object.
-nb <- spdep::poly2nb(polys, row.names =row.names(wsf))
+nb <- spdep::poly2nb(
+  polys, row.names =row.names(polys),
+  queen = TRUE
+)
 
 ## Determine neighborhood info
 # adj = the neighbors
@@ -107,21 +114,11 @@ for (i in seq_len(length(latent_ids))) {
 ## -----------------------------
 data_list <- list(
   # observed blurred values (only for focal cells)
-  y = coords$blurred,
-  # indices linking sources → destinations and neighbors (focal cells only)
-  source_index = blur_structure$source_index,
-  dest_index   = blur_structure$dest_index,
-  neighbor_col = blur_structure$neighbor_col,
-  latent_ids = latent_ids,
-  focal_nb_ids = focal_neighbors,
+  blurred_obs = coords$blurred,
   # covariate values for all cells (global grid, including border)
   wind_u = wind_df$u,
   wind_v = wind_df$v,
-  dir_vec = dir_vecs_array[1,,],
-  # start index for each destination cell in blur_structure
-  starts = starts,
-  # number of incoming neighbors for each destination cell
-  counts = counts
+  dir_vec = dir_vecs_array[1,,]
 )
 
 ## -----------------------------
@@ -129,6 +126,12 @@ data_list <- list(
 ## Sizes and indexing structure
 ## -----------------------------
  constant_list <- list(
+   # indices linking sources → destinations and neighbors (focal cells only)
+   source_index = blur_structure$source_index,
+   dest_index   = blur_structure$dest_index,
+   neighbor_col = blur_structure$neighbor_col,
+   latent_ids = latent_ids,
+   focal_nb_ids = focal_neighbors,
   # adjacent cells in latent state
   adj = nb_info$adj,
   # the weights
@@ -142,36 +145,119 @@ data_list <- list(
   # total number of contributions (rows of blur_structure)
   n_source = length(blur_structure$source_index),
   # number of neighbors per cell (9 for all focal cells)
-  n_neighbors = max(blur_structure$neighbor_col)
-
+  n_neighbors = max(blur_structure$neighbor_col),
+  car_max = sum(nb_info$num),
+  # start index for each destination cell in blur_structure
+  starts = starts,
+  # number of incoming neighbors for each destination cell
+  counts = counts
 )
 
 
 # a function to grab the correct elements in 
 #  transition probs
-extract_elements <- nimbleFunction(
-  run = function(mat = double(2), rows = integer(1), cols = integer(1)) {
-    returnType(double(1))
-    n <- length(rows)
-    out <- numeric(n)
-    for(i in 1:n) {
-      out[i] <- mat[rows[i], cols[i]]
-    }
-    return(out)
-  }
-)
+# extract_elements <- nimbleFunction(
+#   run = function(mat = double(2), rows = integer(1), cols = integer(1)) {
+#     returnType(double(1))
+#     n <- length(rows)
+#     out <- numeric(n)
+#     for(i in 1:n) {
+#       out[i] <- mat[rows[i], cols[i]]
+#     }
+#     return(out)
+#   }
+# )
+
+init_transition_prob <- matrix(0, nrow = 420, ncol = 9)
+
+for (i in 1:420) {
+  init_transition_prob[i,1] <- 0.7
+  # remaining 0.3 spread randomly among columns 2:9
+  remainder <- 0.3
+  rand_weights <- runif(9 - 1)
+  init_transition_prob[i, 2:9] <- remainder * rand_weights / sum(rand_weights)
+}
+
+
+inits_func <- function() {
+  list(
+    latent = rnorm(constant_list$n_global, 0, 1), 
+    latent_mu = rnorm(constant_list$n_global, 0, 1),
+    blurred = rnorm(constant_list$N, 0,1),
+    transition_prob = init_transition_prob,
+    tmp_mu = matrix(
+      rnorm(420*9),
+      ncol  = 9,
+      nrow = 420
+    ),
+    sd_latent = runif(1, 0.5, 2),             # positive
+    sd_obs = runif(1, 0.5, 2),                # positive
+    alpha_wind = rnorm(2, 0, 1),              # length-2 vector
+    alpha_north = rnorm(1, 0, 1),
+    beta_focal = rnorm(1, 0, 1),
+    tau = runif(1, 0.5, 2)                    # CAR precision
+  )
+}
+
+
 
 source(
   "./code/simulation/nimble/nexrad.R"
 )
+
+model <- nimbleModel(
+  code = nimble_code,
+  constants = constant_list,
+  data = data_list,
+  inits = inits_func()
+)
+Cmodel <- compileNimble(model)
+
+conf <- configureMCMC(Cmodel, onlySlice = TRUE)
+Rmcmc <- buildMCMC(conf)
+Cmcmc <- compileNimble(Rmcmc, project = Cmodel)
+
+
 first_try <- nimbleMCMC(
   nimble_code,
   data = data_list,
+  monitor = c("alpha_wind", "alpha_north", "beta_focal",
+              "sd_latent", "sd_obs", "latent",
+              "blurred", "transition_prob"),
   constants = constant_list,
-  niter = 30
+  niter = 150000,
+  nburnin = 100000,
+  nchains = 2,
+  thin = 5,
+  inits = inits_func(),
+  dimensions = list(
+    transition_probs = c(420,9)
+  )
 )
 
 
+kk <- MCMCvis::MCMCsummary(first_try, params = "latent")
+kk2 <- MCMCvis::MCMCsummary(first_try, params = "transition_probs")
+
+
+wind_df$est <- kk[,1] 
+to_plot <- wind_df[!is.na(wind_df$z),]
+# 
+p4 <- ggplot(to_plot, aes(row, col, fill = est)) +
+  geom_tile(color = NA) +
+  scale_fill_viridis_c(option = "plasma", name = "Value") +
+  ggtitle("Estimated Landscape") +
+  coord_fixed(expand = FALSE) +
+  theme_minimal()
+#  
+
+jj <- MCMCvis::MCMCsummary(
+  first_try,
+  params = c("alpha_wind", "beta_focal","alpha_north"))
+kk <- summary(first_try$chain1)
+
+
+please <- kk <- MCMCvis::MCMCsummary(first_try)
 ## -----------------------------
 ## 3. INITIAL VALUES
 ## -----------------------------

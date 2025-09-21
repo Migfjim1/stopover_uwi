@@ -192,6 +192,9 @@ coords$blurred <- as.vector(holdover)
    coord_fixed(expand = FALSE) +
    theme_minimal()
 
- p1+p2+p3
+ p1+p2+p3+p4
 
- 
+
+# 
+# ack <- coords$blurred - coords$z
+# ack2 <- coords$blurred - to_plot$est
