@@ -91,14 +91,15 @@ n_neighbors <- rowSums(!is.na(focal_neighbors))
 coords <- data.frame(coords)
 
 coords$nn <- n_neighbors
+coords$nn[1] <- 80
 
-# ggplot(coords, aes(x = col, y = row, fill = nn)) +
-#   geom_tile(color = "white") +
-#   scale_fill_viridis_c(option = "plasma", na.value = "grey80") +
-#   coord_fixed() +
-#   theme_minimal() +
-#   labs(title = "Number of Neighbors per Cell",
-#        x = "Column", y = "Row")
+ # ggplot(coords, aes(x = row, y = col, fill = nn)) +
+ #   geom_tile(color = "white") +
+ #   scale_fill_viridis_c(option = "plasma", na.value = "grey80") +
+ #   coord_fixed() +
+ #   theme_minimal() +
+ #   labs(title = "Number of Neighbors per Cell",
+ #        x = "Column", y = "Row")
 
 # -----------------------------
 # 4. Filter out cells with missing neighbors

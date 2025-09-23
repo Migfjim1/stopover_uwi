@@ -70,6 +70,8 @@ p2 <- ggplot(wind_df, aes(col, row)) +
 # 3. Adding blur
 # -----------------------------
 
+wind_df$u <- wind_df$u / max(wind_df$u)
+wind_df$v <- wind_df$v / max(wind_df$v)
 # setting focal prob to three. Why?
 # The idea here is we need a probability of staying
 #  local. What should that be? The probability you stay
@@ -85,14 +87,14 @@ p2 <- ggplot(wind_df, aes(col, row)) +
 
 # x = 30.6946. We then log it and we are good to go! 
 
-focal_prob <- 3.268
-alpha_wind <- 1     # effect of wind
-alpha_north <- 0.75  # effect of northward bias
+non_focal_intercept <- -1.0
+alpha_wind <- 0.5     # effect of wind
+alpha_north <- 1  # effect of northward bias
 
 # Assuming coords df has row, col for each cell
-wind_df$flow_x <- alpha_wind * wind_df$u
-wind_df$flow_y <- alpha_wind * wind_df$v + alpha_north  # northward is positive y
-wind_df$focal_prob <- focal_prob
+wind_df$flow_x <- alpha_wind * scale(wind_df$u)
+wind_df$flow_y <- alpha_wind * scale(wind_df$v)  # northward is positive y
+wind_df$nf_int <- non_focal_intercept
 
 
 compute_probs <- function(
@@ -106,17 +108,43 @@ compute_probs <- function(
   fy <- w$flow_y[idx]
   
   # direction vectors to neighbors
-  dir_vecs <- t(sapply(neighbors, function(n) {
+  #dir_vecs <- t(sapply(neighbors, function(n) {
+  #  c(
+  #    w$col[n] - w$col[idx],  # Δx: positive east
+  #    w$row[n] - w$row[idx]   # Δy: positive south (or north, just be consistent)
+  #  )
+  #}))
+  
+  # dir_vecs <- t(sapply(neighbors, function(n) {
+  #   c(
+  #     w$col[n] - w$col[idx],  # Δx: positive east (unchanged)
+  #     w$row[idx] - w$row[n]   # Δy: positive north (FIXED)
+  #   )
+  # }))
+  
+  
+  dir_vecs <- matrix(
     c(
-      w$col[n] - w$col[idx],  # Δx: positive east
-      w$row[n] - w$row[idx]   # Δy: positive south (or north, just be consistent)
-    )
-  }))
+      0,0,
+      -1,1,
+      0,1,
+      1,1,
+      -1,0,
+      1,0,
+      -1,-1,
+      0,-1,
+      1,-1
+    ),
+    ncol = 2,
+    nrow = 9,
+    byrow = TRUE
+  )
+
   
   # project flow onto neighbor directions
   scores <- dir_vecs %*% c(fx, fy)
-  scores[1] <- wind_df$focal_prob[idx]
-  scores[7:9] <- scores[7:9]
+  scores[2:9] <- scores[2:9] + w$nf_int[1]
+  scores[2:4] <- scores[3] + alpha_north
   # normalize to get probabilities
   probs <- exp(scores) / sum(exp(scores))
   return(probs)
@@ -137,7 +165,7 @@ transition_probs <- matrix(
   nrow = nrow(focal_neighbors),
   byrow = TRUE
 )
-
+#transition_probs[,1]
 row.names(transition_probs) <- focal_neighbors[,1]
 # Blur the landscape!
 # To do this we need to have a secondary landscape to hold
@@ -185,14 +213,17 @@ for (i in seq_along(holdover)) {
 
 coords$blurred <- as.vector(holdover)
 
- p3 <- ggplot(coords, aes(row, col, fill = blurred)) +
-   geom_tile(color = NA) +
+# need to flip the x axis to look correct
+ p3 <-  ggplot(coords, aes(x = row, y = col, fill = blurred)) +
+   geom_raster() +
    scale_fill_viridis_c(option = "plasma", name = "Value") +
+   scale_x_reverse() +   # row 1 at top
    ggtitle("Blurred Landscape") +
    coord_fixed(expand = FALSE) +
    theme_minimal()
-
- p1+p2+p3+p4
+ 
+p3
+# p1+p2+p3
 
 
 # 

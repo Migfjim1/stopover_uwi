@@ -1,6 +1,7 @@
 library(MCMCvis)
 library(ggplot2)
 library(sf)
+library(nimble)
 
 source("./code/simulation/make_landscape.R")
 source("./code/simulation/blur_landscape.R")
@@ -116,9 +117,25 @@ data_list <- list(
   # observed blurred values (only for focal cells)
   blurred_obs = coords$blurred,
   # covariate values for all cells (global grid, including border)
-  wind_u = wind_df$u,
-  wind_v = wind_df$v,
-  dir_vec = dir_vecs_array[1,,]
+  wind_u = as.numeric(scale(wind_df$u)) ,
+  wind_v = as.numeric(scale(wind_df$v)),
+  dir_vec = matrix(
+    c(
+      0,0,
+      -1,1,
+      0,1,
+      1,1,
+      -1,0,
+      1,0,
+      -1,-1,
+      0,-1,
+      1,-1
+    ),
+    ncol = 2,
+    nrow = 9,
+    byrow = TRUE
+  ),
+  north_vec = c(0,0,1,0,0,0,0,0,0)
 )
 
 ## -----------------------------
@@ -181,9 +198,9 @@ for (i in 1:420) {
 
 inits_func <- function() {
   list(
-    latent = rnorm(constant_list$n_global, 0, 1), 
-    latent_mu = rnorm(constant_list$n_global, 0, 1),
-    blurred = rnorm(constant_list$N, 0,1),
+    latent= rnorm(constant_list$n_global, 0, 1), 
+    b0 = rnorm(1),
+    #blurred = rnorm(constant_list$N, 0,1),
     transition_prob = init_transition_prob,
     tmp_mu = matrix(
       rnorm(420*9),
@@ -192,68 +209,97 @@ inits_func <- function() {
     ),
     sd_latent = runif(1, 0.5, 2),             # positive
     sd_obs = runif(1, 0.5, 2),                # positive
-    alpha_wind = rnorm(2, 0, 1),              # length-2 vector
+    alpha_wind = rnorm(2, 0, 0.3),              # length-2 vector
     alpha_north = rnorm(1, 0, 1),
-    beta_focal = rnorm(1, 0, 1),
     tau = runif(1, 0.5, 2)                    # CAR precision
   )
 }
-
+softmax <- nimbleFunction(
+  run = function(scores = double(1)) {
+    returnType(double(1))
+    max_s <- max(scores)
+    exp_s <- exp(scores - max_s)  # numerical stability
+    return(exp_s / sum(exp_s))
+  }
+)
 
 
 source(
   "./code/simulation/nimble/nexrad.R"
 )
-
 model <- nimbleModel(
   code = nimble_code,
   constants = constant_list,
   data = data_list,
   inits = inits_func()
 )
+
+conf <- configureMCMC(model)
+
+# remove individual samplers (if present)
+conf$removeSamplers(c("alpha_wind[2]", "alpha_north", "b0"))
+
+conf$addSampler(target = c("alpha_wind[2]", "alpha_north", "b0"), type = "AF_slice")
+
+
+# build/compile/run MCMC
+mcmc <- buildMCMC(conf)
 Cmodel <- compileNimble(model)
 
-conf <- configureMCMC(Cmodel, onlySlice = TRUE)
-Rmcmc <- buildMCMC(conf)
-Cmcmc <- compileNimble(Rmcmc, project = Cmodel)
+Csoftmax<- compileNimble(softmax, project = model)
+Cmcmc <- compileNimble(mcmc, project = model)
 
 
-first_try <- nimbleMCMC(
-  nimble_code,
-  data = data_list,
-  monitor = c("alpha_wind", "alpha_north", "beta_focal",
-              "sd_latent", "sd_obs", "latent",
-              "blurred", "transition_prob"),
-  constants = constant_list,
-  niter = 150000,
-  nburnin = 100000,
-  nchains = 2,
-  thin = 5,
-  inits = inits_func(),
-  dimensions = list(
-    transition_probs = c(420,9)
-  )
-)
+
+next_try <- runMCMC(Cmcmc, niter = 40000, nburnin = 10000, nchains = 3)
 
 
-kk <- MCMCvis::MCMCsummary(first_try, params = "latent")
-kk2 <- MCMCvis::MCMCsummary(first_try, params = "transition_probs")
 
 
-wind_df$est <- kk[,1] 
+
+# first_try <- nimbleMCMC(
+#   nimble_code,
+#   data = data_list,
+#   monitor = c("alpha_wind", "alpha_north",
+#               "sd_obs", "latent",
+#               "b0",
+#                "transition_prob"),
+#   constants = constant_list,
+#   niter = 50000,
+#   nburnin = 25000,
+#   nchains = 2,
+#   thin = 2,
+#   inits = inits_func(),
+#   dimensions = list(
+#     transition_probs = c(420,9)
+#   )
+# )
+samples <- MCMCvis::MCMCchains(next_try)
+
+pairs(samples[, c("alpha_wind[1]", "alpha_wind[2]", "alpha_north", "b0")])
+
+hm <- cor(samples[, c("alpha_wind[1]", "alpha_wind[2]", "alpha_north", "b0")])
+round(hm,2)
+kk <- MCMCvis::MCMCsummary(next_try, params = "latent")
+
+
+
+wind_df$est <- kk[,4] 
 to_plot <- wind_df[!is.na(wind_df$z),]
 # 
 p4 <- ggplot(to_plot, aes(row, col, fill = est)) +
-  geom_tile(color = NA) +
+  geom_raster() +
+  scale_x_reverse()+
   scale_fill_viridis_c(option = "plasma", name = "Value") +
   ggtitle("Estimated Landscape") +
   coord_fixed(expand = FALSE) +
   theme_minimal()
-#  
+p4  
 
 jj <- MCMCvis::MCMCsummary(
-  first_try,
-  params = c("alpha_wind", "beta_focal","alpha_north"))
+  next_try,
+  params = c("alpha_wind","alpha_north", "b0"))
+jj
 kk <- summary(first_try$chain1)
 
 
@@ -266,3 +312,13 @@ nimble_inits <- list(
   sigma = 1,
   latent = rep(0, nimble_constants$N)
 )
+
+
+test <- inner_join(
+  wind_df[,c("id", "z", "est")],
+  coords[,c("cell_id", "blurred")],
+  by = c("id" = "cell_id")
+)
+
+dput(round(test,2))
+
