@@ -89,7 +89,7 @@ wind_df$v <- wind_df$v / max(wind_df$v)
 
 non_focal_intercept <- -1.0
 alpha_wind <- 0.5     # effect of wind
-alpha_north <- 1  # effect of northward bias
+alpha_north <- 0.75  # effect of northward bias
 
 # Assuming coords df has row, col for each cell
 wind_df$flow_x <- alpha_wind * scale(wind_df$u)

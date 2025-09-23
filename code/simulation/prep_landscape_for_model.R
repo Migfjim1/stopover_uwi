@@ -234,7 +234,14 @@ model <- nimbleModel(
   inits = inits_func()
 )
 
-conf <- configureMCMC(model)
+conf <- configureMCMC(
+  model,
+  monitors = c(
+    "alpha_wind", "alpha_north",
+    "sd_obs", "latent",
+    "b0"
+  )
+)
 
 # remove individual samplers (if present)
 conf$removeSamplers(c("alpha_wind[2]", "alpha_north", "b0"))
@@ -248,8 +255,6 @@ Cmodel <- compileNimble(model)
 
 Csoftmax<- compileNimble(softmax, project = model)
 Cmcmc <- compileNimble(mcmc, project = model)
-
-
 
 next_try <- runMCMC(Cmcmc, niter = 40000, nburnin = 10000, nchains = 3)
 
@@ -298,8 +303,8 @@ p4
 
 jj <- MCMCvis::MCMCsummary(
   next_try,
-  params = c("alpha_wind","alpha_north", "b0"))
-jj
+  params = c("alpha_wind","alpha_north", "b0", "sd_obs", "tau"))
+round(jj,2)
 kk <- summary(first_try$chain1)
 
 
