@@ -82,6 +82,7 @@ for(eye in list(eye1, eye2)){
 # Mouth (arc)
 mouth_cx <- mouth_positions[[k]][[1]]
 mouth_cy <- mouth_positions[[k]][[2]]
+mouth_r <- 5
 orient <- mouth_positions[[k]][[3]]
 
 for (i in 1:n) {
