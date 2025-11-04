@@ -1,6 +1,6 @@
-#library(ggplot2)
+library(ggplot2)
 library(dplyr)
-#library(viridis)
+
 
 n_landscapes <- 4
 
@@ -150,13 +150,14 @@ get_focal_neighbors <- function(mat) {
 }
 
 focal_neighbors <- get_focal_neighbors(landscape)
+sim_list$focal_neighbors[[k]] <- focal_neighbors
 
 n_neighbors <- rowSums(!is.na(focal_neighbors))
 
 coords <- data.frame(coords)
 
 coords$nn <- n_neighbors
-coords$nn[1] <- 80
+
 
 # ggplot(coords, aes(x = row, y = col, fill = nn)) +
 #   geom_tile(color = "white") +
@@ -222,11 +223,14 @@ incoming_neighbors <- incoming_neighbors[-which(to_go),]
 incoming_positions <- incoming_positions[-which(to_go)]
 coords <- coords[-which(to_go),]
 coords$z <- landscape[focal_neighbors[,1]]
+
+sim_list$focal_neighbors[[k]] <- focal_neighbors
+sim_list$coords[[k]] <- coords
 # get the landscape in a way we can plot / manipulate
 
 
 
-p1 <- ggplot(coords, aes(row, col, fill = z)) +
+sim_list$plot1[[k]] <- ggplot(coords, aes(row, col, fill = z)) +
   geom_tile(color = NA) +
   scale_fill_viridis_c(option = "plasma", name = "Value") +
   ggtitle("Original Smiley Landscape") +
