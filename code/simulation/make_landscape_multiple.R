@@ -242,4 +242,6 @@ sim_list$plot1[[k]] <- ggplot(coords, aes(row, col, fill = z)) +
 
 rm(cx, cy, d2, eye, eye_r, eye1, eye2, i, j, mouth_cx, mouth_cy,
    r_face, mouth_r,f, focal_id, incoming_ids,
-   n, positions,n_neighbors, to_go, x, y)
+   n, positions,n_neighbors, to_go, x, y, mouth_positions,
+   offset, orient, focal_neighbors, incoming_positions,
+   incoming_neighbors, coords, landscape, k)
