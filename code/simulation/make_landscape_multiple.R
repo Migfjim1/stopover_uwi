@@ -1,5 +1,5 @@
-library(ggplot2)
-library(dplyr)
+#library(ggplot2)
+#library(dplyr)
 
 
 n_landscapes <- 4
@@ -14,6 +14,10 @@ sim_list <- list(
     length = n_landscapes
   ),
   focal_neighbors = vector(
+    "list",
+    length = n_landscapes
+  ),
+  incoming_positions = vector(
     "list",
     length = n_landscapes
   ),
@@ -226,6 +230,7 @@ coords$z <- landscape[focal_neighbors[,1]]
 
 sim_list$focal_neighbors[[k]] <- focal_neighbors
 sim_list$coords[[k]] <- coords
+sim_list$incoming_positions[[k]] <- incoming_positions
 # get the landscape in a way we can plot / manipulate
 
 

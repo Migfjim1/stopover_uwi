@@ -1,9 +1,11 @@
 
-library(patchwork)
-library(gstat)
-library(sp)
+# library(patchwork)
+# library(gstat)
+# library(sp)
 # make the smiley landscape and get the
 #  appropriate indexing vectors.
+
+
 source("./code/simulation/make_landscape_multiple.R")
 
 
@@ -16,6 +18,14 @@ sim_list$u_mat <- vector(
   length = n_landscapes
 )
 sim_list$v_mat <- vector(
+  "list",
+  length = n_landscapes
+)
+sim_list$transition_probs <- vector(
+  "list",
+  length = n_landscapes
+)
+sim_list$holdover <- vector(
   "list",
   length = n_landscapes
 )
@@ -64,7 +74,7 @@ generate_wind_field <- function(nrow, ncol, calm = FALSE) {
   u <- u / scale_factor
   v <- v / scale_factor
   
-  list(u = u, v = v, speed = sqrt(u^2 + v^2), direction = atan2(v, u))
+  list(u = u, v = v)
 }
 
 set.seed(165495)
@@ -116,54 +126,58 @@ mag <- sapply(
   }
 )
 
+# generate the plot of windspeed
 for(k in 1:n_landscapes){
-
-sim_list$plot2[[k]] <- ggplot(sim_list$wind_df[[k]], aes(col, row)) +
-  geom_tile(aes(fill = mag)) +          # optional: color by magnitude
-  geom_segment(aes(xend = xend, yend = yend),
-               arrow = arrow(length = unit(0.2, "cm")),
-               color = "black") +
-  scale_fill_viridis_c(option = "plasma", limits = c(0, max(mag))) +
-  coord_fixed() +
-  theme_minimal() +
-  ggtitle("Wind Vectors")
-
+  sim_list$plot2[[k]] <- ggplot(sim_list$wind_df[[k]], aes(col, row)) +
+    geom_tile(aes(fill = mag)) +          # optional: color by magnitude
+    geom_segment(aes(xend = xend, yend = yend),
+                 arrow = arrow(length = unit(0.2, "cm")),
+                 color = "black") +
+    scale_fill_viridis_c(option = "plasma", limits = c(0, max(mag))) +
+    coord_fixed() +
+    theme_minimal() +
+    ggtitle("Wind Vectors")
 }
-sim_list$plot2[[1]]
-sim_list$plot2[[2]]
-sim_list$plot2[[3]]
-sim_list$plot2[[4]]
+
 
 # -----------------------------
 # 3. Adding blur
 # -----------------------------
 
-wind_df$u <- wind_df$u / max(wind_df$u)
-wind_df$v <- wind_df$v / max(wind_df$v)
-# setting focal prob to three. Why?
-# The idea here is we need a probability of staying
-#  local. What should that be? The probability you stay
-#  if we assume no wind at all (but assume northward bias)
-#  would be
+# get the absolute maximum value for u and v
 
-#p_stay <- exp(b_stay) / (
-#  exp(b_stay) + 3 * exp(1) + 2* exp(0) + 3*exp(-1)
-#)
+max_u <- max(
+  sapply(
+    sim_list$u_mat,
+    function(x) max(abs(x))
+  )
+)
 
-# so let's set p_stay to 0.7, and the solve for b_stay
-#0.7 = exp(x) / (exp(x) + 11.25848)
 
-# x = 30.6946. We then log it and we are good to go! 
+max_v <- max(
+  sapply(
+    sim_list$v_mat,
+    function(x) max(abs(x))
+  )
+)
 
-non_focal_intercept <- -1.0
+for(k in 1:n_landscapes){
+
+wind_df <- sim_list$wind_df[[k]]
+# scale by absolute maximum across nights
+wind_df$u <- wind_df$u / max_u
+wind_df$v <- wind_df$v / max_v
+
+non_focal_intercept <- -1.5
 alpha_wind <- 0.5     # effect of wind
 alpha_north <- 0.75  # effect of northward bias
 
 # Assuming coords df has row, col for each cell
-wind_df$flow_x <- alpha_wind * scale(wind_df$u)
-wind_df$flow_y <- alpha_wind * scale(wind_df$v)  # northward is positive y
+wind_df$flow_x <- alpha_wind * wind_df$u
+wind_df$flow_y <- alpha_wind * wind_df$v
 wind_df$nf_int <- non_focal_intercept
 
+focal_neighbors <- sim_list$focal_neighbors[[k]]
 
 compute_probs <- function(
     cell_index,
@@ -174,22 +188,6 @@ compute_probs <- function(
   idx <-  neighbors[1]
   fx <- w$flow_x[idx]
   fy <- w$flow_y[idx]
-  
-  # direction vectors to neighbors
-  #dir_vecs <- t(sapply(neighbors, function(n) {
-  #  c(
-  #    w$col[n] - w$col[idx],  # Δx: positive east
-  #    w$row[n] - w$row[idx]   # Δy: positive south (or north, just be consistent)
-  #  )
-  #}))
-  
-  # dir_vecs <- t(sapply(neighbors, function(n) {
-  #   c(
-  #     w$col[n] - w$col[idx],  # Δx: positive east (unchanged)
-  #     w$row[idx] - w$row[n]   # Δy: positive north (FIXED)
-  #   )
-  # }))
-  
   
   dir_vecs <- matrix(
     c(
@@ -238,8 +236,10 @@ row.names(transition_probs) <- focal_neighbors[,1]
 # Blur the landscape!
 # To do this we need to have a secondary landscape to hold
 #  where all the other values go.
-holdover <- landscape
+holdover <- sim_list$landscape[[k]]
 holdover[!is.na(holdover)] <- 0
+coords <- sim_list$coords[[k]]
+
 coords$cell_id <- wind_df$id[match(paste(coords$row, coords$col),
                                    paste(wind_df$row, wind_df$col))] 
 
@@ -253,10 +253,12 @@ id_to_row <- setNames(seq_len(length(focal_global_ids)),
 # --- allocate output (compressed, one per kept focal cell) ---
 holdover <- numeric(length(focal_global_ids))
 
+
+
 # --- main loop: iterate rows of transition_probs / focal_neighbors ---
 for (i in seq_along(holdover)) {
   # data.frame with columns incoming_cell (global id) and neighbor_col
-  tmp <- incoming_positions[[i]]   
+  tmp <- sim_list$incoming_positions[[k]][[i]]   
   
   # map incoming global ids -> rows of transition_probs (NA for ghost / removed)
   rows <- id_to_row[as.character(tmp$incoming_cell)]
@@ -281,19 +283,21 @@ for (i in seq_along(holdover)) {
 
 coords$blurred <- as.vector(holdover)
 
+sim_list$coords[[k]] <- coords
+sim_list$wind_df[[k]] <- wind_df
+sim_list$transition_probs[[k]] <- transition_probs
+sim_list$holdover[[k]] <- holdover
+
+
 # need to flip the x axis to look correct
-p3 <-  ggplot(coords, aes(x = row, y = col, fill = blurred)) +
+sim_list$plot3[[k]] <-  ggplot(coords, aes(x = row, y = col, fill = blurred)) +
   geom_raster() +
   scale_fill_viridis_c(option = "plasma", name = "Value") +
-  scale_x_reverse() +   # row 1 at top
   ggtitle("Blurred Landscape") +
   coord_fixed(expand = FALSE) +
   theme_minimal()
 
-p3
-# p1+p2+p3
+}
 
 
-# 
-# ack <- coords$blurred - coords$z
-# ack2 <- coords$blurred - to_plot$est
+
