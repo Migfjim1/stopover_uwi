@@ -1,27 +1,56 @@
 ### setup script - call in other scripts to install/load necessary packages
 
 ## define the packageLoad function
-packageLoad <-
-  function(x) {
-    for (i in 1:length(x)) {
-      if (!x[i] %in% installed.packages()) {
-        install.packages(x[i])
+packageLoad <- function(x) {
+  for (i in seq_along(x)) {
+    pkg <- x[i]
+    tryCatch({
+      if (!pkg %in% rownames(installed.packages())) {
+        install.packages(pkg)
       }
-      library(x[i], character.only = TRUE)
-    }
+      library(pkg, character.only = TRUE)
+    }, error = function(e) {
+      message("Skipping ", pkg, ": ", conditionMessage(e))
+    })
   }
+}
 
 # create a string of package names 
-packages <- c('rhdf5',
-              'rnaturalearth',
-              'bioRad',
-              'lubridate',
-              'readr',
-              'terra',
+packages <- c('bioRad',
+              'data.table',
+              'devtools',
               'dplyr',
-              'ggplot2')
+              'elevatr',
+              'foreign',
+              'furrr',
+              'geosphere',
+              'ggplot2',
+              'lubridate',
+              'mapview',
+              'patchwork',
+              'purrr',
+              'radar',
+              'raster',
+              'RColorBrewer',
+              'rhdf5',
+              'sf',
+              'terra',
+              'tidyr',
+              'vol2birdR',
+              'webshot',
+              'zoo')
 
+# radar specific installs - RUN IF BIORAD IS NEW TO COMP
+#devtools::install_github("adokter/bioRad")
 
+#if (!requireNamespace("BiocManager", quietly = TRUE))
+#  install.packages("BiocManager")
+
+#BiocManager::install("rhdf5")
+
+# mistnet
+vol2birdR::install_mistnet()
+vol2birdR::install_mistnet_model()
 
 # run packageLoad function on packages string
 packageLoad(packages)
