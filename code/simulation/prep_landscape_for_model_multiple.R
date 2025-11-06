@@ -1,11 +1,12 @@
 library(MCMCvis)
 library(ggplot2)
 library(sf)
-library(nimble)
+#library(nimble)
 library(patchwork)
 library(gstat)
 library(sp)
 library(dplyr)
+
 
 source("./code/simulation/make_landscape_multiple.R")
 source("./code/simulation/blur_landscape_multiple.R")
@@ -14,13 +15,17 @@ source("./code/simulation/blur_landscape_multiple.R")
 #  The focal global ids are the cell IDS of just
 #  the focal cells. So basically the IDs of
 #  all the IDS that are not the buffered
-#  edge we added.
-for(k in 1:n_landscapes){
+#  edge we added. This actually just
+#  needs to get done for one of the 
+#  radar maps, as almost all the bits
+#  are going to be identical save for
+#  covariates and the response variable.
 
-latent_ids <- sim_list$focal_neighbors[[k]][,1]         
+
+latent_ids <- sim_list$focal_neighbors[[1]][,1]         
 
 # get the blurred values
-y <- sim_list$coords[[k]]$blurred
+y <- sim_list$coords[[1]]$blurred
 
 # the number of focal cells
 n_focal <- length(latent_ids)
@@ -31,7 +36,7 @@ dest_index   <- integer()
 neighbor_col <- integer()
 
 for (i in seq_along(latent_ids)) {
-  tmp <- sim_list$incoming_positions[[k]][[i]]
+  tmp <- sim_list$incoming_positions[[1]][[i]]
   # map global id → latent row index
   rows <- id_to_row[as.character(tmp$incoming_cell)]  
   keep <- which(!is.na(rows))
@@ -57,14 +62,14 @@ for (i in seq_along(holdover_check)) {
   idx <- which(blur_structure$dest_index == i)
   if (length(idx) == 0L) next
   
-  n_vals <- sim_list$wind_df[[k]]$z[latent_ids[blur_structure$source_index[idx]]]
+  n_vals <- sim_list$wind_df[[1]]$z[latent_ids[blur_structure$source_index[idx]]]
   n_vals[is.na(n_vals)] <- 0
-  p_vals <- sim_list$transition_probs[[k]][cbind(blur_structure$source_index[idx],
+  p_vals <- sim_list$transition_probs[[1]][cbind(blur_structure$source_index[idx],
                                    blur_structure$neighbor_col[idx])]
   holdover_check[i] <- sum(n_vals * p_vals)
 }
 
-all.equal(holdover_check, sim_list$holdover[[k]])
+all.equal(holdover_check, sim_list$holdover[[1]])
 
 
 # start
@@ -73,7 +78,7 @@ starts <- cumsum(c(1, head(counts, -1)))  # start index in blur_structure for ea
 
 
 # set up adjacency structure for the car model
-polys <- wind_df %>%
+polys <- sim_list$wind_df[[1]] %>%
   rowwise() %>%
   mutate(
     geometry = list(
@@ -105,15 +110,37 @@ nb_info <- spdep::nb2WB(nb)
 dir_vecs_array <- array(NA, dim = c(length(latent_ids), 9, 2))
 
 for (i in seq_len(length(latent_ids))) {
-  neighbors <- focal_neighbors[i, ]
+  neighbors <- sim_list$focal_neighbors[[1]][i, ]
   focal_idx <- neighbors[1]
   for (j in seq_along(neighbors)) {
     neighbor_idx <- neighbors[j]
-    dir_vecs_array[i, j, 1] <- wind_df$col[neighbor_idx] - wind_df$col[focal_idx]
-    dir_vecs_array[i, j, 2] <- wind_df$row[neighbor_idx] - wind_df$row[focal_idx]
+    dir_vecs_array[i, j, 1] <- sim_list$wind_df[[1]]$col[neighbor_idx] - sim_list$wind_df[[1]]$col[focal_idx]
+    dir_vecs_array[i, j, 2] <- sim_list$wind_df[[1]]$row[neighbor_idx] - sim_list$wind_df[[1]]$row[focal_idx]
   }
 }
 
+observed_reflectivity <- lapply(
+  sim_list$coords,
+  function(x) x["blurred"]
+) |> 
+  dplyr::bind_cols() |> 
+  as.matrix()
+
+u_mat <- lapply(
+  sim_list$wind_df,
+  function(x) x["u"]
+) |> 
+  dplyr::bind_cols() |> 
+  as.matrix()
+
+#u_mat[] <- (u_mat - mean(u_mat)) / sd(u_mat)
+
+v_mat <- lapply(
+  sim_list$wind_df,
+  function(x) x["v"]
+) |> 
+  dplyr::bind_cols() |> 
+  as.matrix()
 
 ## -----------------------------
 ## DATA LIST
@@ -121,10 +148,10 @@ for (i in seq_len(length(latent_ids))) {
 ## -----------------------------
 data_list <- list(
   # observed blurred values (only for focal cells)
-  blurred_obs = coords$blurred,
+  blurred_obs = observed_reflectivity,
   # covariate values for all cells (global grid, including border)
-  wind_u = as.numeric(scale(wind_df$u)) ,
-  wind_v = as.numeric(scale(wind_df$v)),
+  wind_u = u_mat ,
+  wind_v = v_mat,
   dir_vec = matrix(
     c(
       0,0,
@@ -154,7 +181,7 @@ constant_list <- list(
   dest_index   = blur_structure$dest_index,
   neighbor_col = blur_structure$neighbor_col,
   latent_ids = latent_ids,
-  focal_nb_ids = focal_neighbors,
+  focal_nb_ids = sim_list$focal_neighbors[[1]],
   # adjacent cells in latent state
   adj = nb_info$adj,
   # the weights
@@ -162,7 +189,7 @@ constant_list <- list(
   # the number of neighbors
   latent_n_count = nb_info$num,
   # number of focal cells (latent variables)
-  N = length(focal_global_ids),
+  N = length(sim_list$focal_neighbors[[1]]),
   # number of global cells (including border)
   n_global = nrow(wind_df),
   # total number of contributions (rows of blur_structure)
@@ -173,7 +200,8 @@ constant_list <- list(
   # start index for each destination cell in blur_structure
   starts = starts,
   # number of incoming neighbors for each destination cell
-  counts = counts
+  counts = counts,
+  n_scans = ncol(observed_reflectivity)
 )
 
 
@@ -191,33 +219,45 @@ constant_list <- list(
 #   }
 # )
 
-init_transition_prob <- matrix(0, nrow = 420, ncol = 9)
+init_transition_prob <- array(
+  0,
+  dim = c(
+    nrow(constant_list$focal_nb_ids),
+    9,
+    constant_list$n_scans)
+)
 
-for (i in 1:420) {
-  init_transition_prob[i,1] <- 0.7
+for (i in 1:nrow(constant_list$focal_nb_ids)) {
+  for(k in 1:constant_list$n_scans){
+  init_transition_prob[i,1,k] <- 0.7
   # remaining 0.3 spread randomly among columns 2:9
   remainder <- 0.3
   rand_weights <- runif(9 - 1)
-  init_transition_prob[i, 2:9] <- remainder * rand_weights / sum(rand_weights)
+  init_transition_prob[i, 2:9,k] <- remainder * rand_weights / sum(rand_weights)
+  }
 }
 
 
 inits_func <- function() {
   list(
-    latent= rnorm(constant_list$n_global, 0, 1), 
+    latent= matrix(
+      rnorm(
+        constant_list$n_global * constant_list$n_scans, 0, 1),
+      nrow = constant_list$n_global ,
+      ncol = constant_list$n_scans
+    ),
     b0 = rnorm(1),
     #blurred = rnorm(constant_list$N, 0,1),
     transition_prob = init_transition_prob,
-    tmp_mu = matrix(
-      rnorm(420*9),
-      ncol  = 9,
-      nrow = 420
+    tmp_mu = array(
+      rnorm(prod(dim(init_transition_prob))),
+      dim = dim(init_transition_prob)
     ),
     sd_latent = runif(1, 0.5, 2),             # positive
     sd_obs = runif(1, 0.5, 2),                # positive
     alpha_wind = rnorm(2, 0, 0.3),              # length-2 vector
     alpha_north = rnorm(1, 0, 1),
-    tau = runif(1, 0.5, 2)                    # CAR precision
+    tau = runif(constant_list$n_scans, 0.5, 2)                    # CAR precision
   )
 }
 softmax <- nimbleFunction(
