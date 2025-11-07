@@ -1,7 +1,7 @@
 library(MCMCvis)
 library(ggplot2)
 library(sf)
-#library(nimble)
+library(nimble)
 library(patchwork)
 library(gstat)
 library(sp)
@@ -178,7 +178,7 @@ data_list <- list(
 constant_list <- list(
   # indices linking sources → destinations and neighbors (focal cells only)
   source_index = blur_structure$source_index,
-  dest_index   = blur_structure$dest_index,
+  #dest_index   = blur_structure$dest_index,
   neighbor_col = blur_structure$neighbor_col,
   latent_ids = latent_ids,
   focal_nb_ids = sim_list$focal_neighbors[[1]],
@@ -189,14 +189,14 @@ constant_list <- list(
   # the number of neighbors
   latent_n_count = nb_info$num,
   # number of focal cells (latent variables)
-  N = length(sim_list$focal_neighbors[[1]]),
+  N = nrow(sim_list$focal_neighbors[[1]]),
   # number of global cells (including border)
   n_global = nrow(wind_df),
   # total number of contributions (rows of blur_structure)
-  n_source = length(blur_structure$source_index),
+  #n_source = length(blur_structure$source_index),
   # number of neighbors per cell (9 for all focal cells)
   n_neighbors = max(blur_structure$neighbor_col),
-  car_max = sum(nb_info$num),
+  #car_max = sum(nb_info$num),
   # start index for each destination cell in blur_structure
   starts = starts,
   # number of incoming neighbors for each destination cell
@@ -271,7 +271,7 @@ softmax <- nimbleFunction(
 
 
 source(
-  "./code/simulation/nimble/nexrad.R"
+  "./code/simulation/nimble/nexrad_multiple.R"
 )
 model <- nimbleModel(
   code = nimble_code,
@@ -325,6 +325,7 @@ next_try <- runMCMC(Cmcmc, niter = 40000, nburnin = 10000, nchains = 3)
 #     transition_probs = c(420,9)
 #   )
 # )
+samples2 <- MCMCvis::MCMCsummary(next_try, params = c("alpha_wind", "alpha_north", "b0"))
 samples <- MCMCvis::MCMCchains(next_try)
 
 pairs(samples[, c("alpha_wind[1]", "alpha_wind[2]", "alpha_north", "b0")])
@@ -334,13 +335,17 @@ round(hm,2)
 kk <- MCMCvis::MCMCsummary(next_try, params = "latent")
 
 
-
-wind_df$est <- kk[,4] 
+kk$map <- rep(1:4, each = 506)
+kk <- split(
+  kk,
+  factor(kk$map)
+)
+wind_df <- sim_list$wind_df[[4]]
+wind_df$est <- kk[[4]][,4] 
 to_plot <- wind_df[!is.na(wind_df$z),]
 # 
 p4 <- ggplot(to_plot, aes(row, col, fill = est)) +
   geom_raster() +
-  scale_x_reverse()+
   scale_fill_viridis_c(option = "plasma", name = "Value") +
   ggtitle("Estimated Landscape") +
   coord_fixed(expand = FALSE) +

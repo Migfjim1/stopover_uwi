@@ -12,6 +12,7 @@ nimble_code <- nimbleCode({
     latent[1:n_global, night] ~ dcar_normal(
       adj[1:3782],
       wts[1:3782],
+      latent_n_count[1:506],
       tau[night],
       zero_mean = 0
     )
