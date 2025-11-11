@@ -142,6 +142,14 @@ v_mat <- lapply(
   dplyr::bind_cols() |> 
   as.matrix()
 
+# for testing
+# latent <- lapply(
+#   sim_list$wind_df,
+#   function(x) x["z"]
+# ) |> 
+#   dplyr::bind_cols() |> 
+#   as.matrix()
+# latent[is.na(latent)] <- 5
 ## -----------------------------
 ## DATA LIST
 ## Observed values and fixed covariates
@@ -149,6 +157,8 @@ v_mat <- lapply(
 data_list <- list(
   # observed blurred values (only for focal cells)
   blurred_obs = observed_reflectivity,
+  #testing
+  #latent = latent,
   # covariate values for all cells (global grid, including border)
   wind_u = u_mat ,
   wind_v = v_mat,
@@ -170,6 +180,11 @@ data_list <- list(
   ),
   north_vec = c(0,0,1,0,0,0,0,0,0)
 )
+
+dir_vec_norm <- data_list$dir_vec
+lens <- sqrt(rowSums(data_list$dir_vec^2))
+lens[lens == 0] <- 1      # avoid division by zero for focal
+data_list$dir_vec <- data_list$dir_vec / lens
 
 ## -----------------------------
 ## CONSTANTS LIST
@@ -242,11 +257,19 @@ inits_func <- function() {
   list(
     latent= matrix(
       rnorm(
-        constant_list$n_global * constant_list$n_scans, 0, 1),
+        constant_list$n_global * constant_list$n_scans,
+        data_list$blurred_obs, 0.05),
       nrow = constant_list$n_global ,
       ncol = constant_list$n_scans
     ),
+    #latent_spatial= matrix(
+    #  rnorm(
+    #    constant_list$n_global * constant_list$n_scans, 0, 1),
+    #  nrow = constant_list$n_global ,
+    #  ncol = constant_list$n_scans
+    #),
     b0 = rnorm(1),
+    #latent_b0 = rnorm(1),
     #blurred = rnorm(constant_list$N, 0,1),
     transition_prob = init_transition_prob,
     tmp_mu = array(
@@ -255,8 +278,8 @@ inits_func <- function() {
     ),
     sd_latent = runif(1, 0.5, 2),             # positive
     sd_obs = runif(1, 0.5, 2),                # positive
-    alpha_wind = rnorm(2, 0, 0.3),              # length-2 vector
-    alpha_north = rnorm(1, 0, 1),
+    alpha_wind = rnorm(1, 0, 0.3),              # length-2 vector
+    #alpha_north = rnorm(1, 0, 1),
     tau = runif(constant_list$n_scans, 0.5, 2)                    # CAR precision
   )
 }
@@ -283,16 +306,17 @@ model <- nimbleModel(
 conf <- configureMCMC(
   model,
   monitors = c(
-    "alpha_wind", "alpha_north",
+    "alpha_wind", #"alpha_north",
     "sd_obs", "latent",
-    "b0"
+    "b0",#, "latent_b0",
+    "tau"
   )
 )
 
 # remove individual samplers (if present)
-conf$removeSamplers(c("alpha_wind[2]", "alpha_north", "b0"))
+conf$removeSamplers(c("alpha_wind", "b0", "tau"))#, "latent_b0"))
 
-conf$addSampler(target = c("alpha_wind[2]", "alpha_north", "b0"), type = "AF_slice")
+conf$addSampler(target = c("alpha_wind", "b0", "tau"), type = "AF_slice")
 
 
 # build/compile/run MCMC
@@ -304,9 +328,10 @@ Cmcmc <- compileNimble(mcmc, project = model)
 
 next_try <- runMCMC(Cmcmc, niter = 40000, nburnin = 10000, nchains = 3)
 
+saveRDS(next_try, "nimble_out.RDS")
 
 
-
+next_try <- readRDS("nimble_out.RDS")
 
 # first_try <- nimbleMCMC(
 #   nimble_code,
@@ -325,15 +350,21 @@ next_try <- runMCMC(Cmcmc, niter = 40000, nburnin = 10000, nchains = 3)
 #     transition_probs = c(420,9)
 #   )
 # )
-samples2 <- MCMCvis::MCMCsummary(next_try, params = c("alpha_wind", "alpha_north", "b0"))
+samples2 <- MCMCvis::MCMCsummary(next_try, params = c("alpha_wind", "tau", "b0" ))#"latent_b0"))
+round(samples2, 2)
 samples <- MCMCvis::MCMCchains(next_try)
 
-pairs(samples[, c("alpha_wind[1]", "alpha_wind[2]", "alpha_north", "b0")])
+pairs(samples[, c( "b0", "tau[1]", "tau[2]", "tau[3]", "tau[4]")])
 
-hm <- cor(samples[, c("alpha_wind[1]", "alpha_wind[2]", "alpha_north", "b0")])
+hm <- cor(samples[, c("alpha_wind", "b0","sd_obs", "latent[307, 2]", "latent[226, 2]", "latent[123, 2]", "tau[1]", "tau[2]", "tau[3]", "tau[4]")])
 round(hm,2)
 kk <- MCMCvis::MCMCsummary(next_try, params = "latent")
 
+X_u <- data_list$dir_vec[,1] * data_list$wind_u[,2]
+X_v <- dir_vec_norm[,2] * wind_v_vec
+X_north <- dir_vec_norm[,2]  # or whatever you use for the northward bias term
+
+cor(cbind(X_u, X_v, X_north))
 
 kk$map <- rep(1:4, each = 506)
 kk <- split(

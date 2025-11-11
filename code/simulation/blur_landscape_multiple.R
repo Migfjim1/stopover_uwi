@@ -6,7 +6,7 @@
 #  appropriate indexing vectors.
 
 
-source("./code/simulation/make_landscape_multiple.R")
+#source("./code/simulation/make_landscape_multiple.R")
 
 
 sim_list$wind_df <- vector(
@@ -146,35 +146,33 @@ for(k in 1:n_landscapes){
 
 # get the absolute maximum value for u and v
 
-max_u <- max(
-  sapply(
-    sim_list$u_mat,
-    function(x) max(abs(x))
-  )
-)
+mu_u <- mean(unlist(sim_list$u_mat))
+mu_v <- mean(unlist(sim_list$v_mat))
+
+sd_u <- sd(unlist(sim_list$u_mat))
+sd_v <- sd(unlist(sim_list$v_mat))
+  
 
 
-max_v <- max(
-  sapply(
-    sim_list$v_mat,
-    function(x) max(abs(x))
-  )
-)
+
+
+
 
 for(k in 1:n_landscapes){
 
 wind_df <- sim_list$wind_df[[k]]
 # scale by absolute maximum across nights
-wind_df$u <- wind_df$u / max_u
-wind_df$v <- wind_df$v / max_v
+wind_df$u <- wind_df$u / sd_u
+wind_df$v <- wind_df$v / sd_v
 
 non_focal_intercept <- -1.5
-alpha_wind <- 0.5     # effect of wind
-alpha_north <- 0.75  # effect of northward bias
+alpha_wind <- 0.5     # effect of wind 
+
 
 # Assuming coords df has row, col for each cell
-wind_df$flow_x <- alpha_wind * wind_df$u
-wind_df$flow_y <- alpha_wind * wind_df$v
+wind_df$wind_alpha <- alpha_wind
+wind_df$flow_x <- wind_df$u
+wind_df$flow_y <- wind_df$v
 wind_df$nf_int <- non_focal_intercept
 
 focal_neighbors <- sim_list$focal_neighbors[[k]]
@@ -206,11 +204,15 @@ compute_probs <- function(
     byrow = TRUE
   )
   
+  dir_vec_norm <- dir_vecs
+  lens <- sqrt(rowSums(dir_vecs^2))
+  lens[lens == 0] <- 1      # avoid division by zero for focal
+  dir_vecs <- dir_vecs / lens
+  
   
   # project flow onto neighbor directions
-  scores <- dir_vecs %*% c(fx, fy)
+  scores <- (dir_vecs %*% c(fx, fy)) * w$wind_alpha[1]
   scores[2:9] <- scores[2:9] + w$nf_int[1]
-  scores[2:4] <- scores[3] + alpha_north
   # normalize to get probabilities
   probs <- exp(scores) / sum(exp(scores))
   return(probs)

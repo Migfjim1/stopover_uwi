@@ -2,42 +2,43 @@
 nimble_code <- nimbleCode({
   sd_obs ~ T(dnorm(0, sd = 2), 0,)
   
-  alpha_wind[1] ~ dnorm(0, sd = 1)
-  alpha_wind[2] ~ dnorm(0, sd = 1)
-  alpha_north ~ dnorm(0, sd = 1)
-  b0 ~ dnorm(0, sd = 2)
+  alpha_wind ~ dnorm(0, sd = 1)
+  #alpha_north ~ dnorm(0, sd = 1)
+  b0 ~ dnorm(-1, sd = 2)
+  latent_b0 ~ dnorm(0, sd = 2)
   # 1. Latent landscape values (to be estimated)
   for(night in 1:n_scans){
+    for(cell in 1:nglobal){
+      mu[cell,night] <- latent_b0
+    }
     tau[night] ~ dgamma(3,1.5)
-    latent[1:n_global, night] ~ dcar_normal(
-      adj[1:3782],
-      wts[1:3782],
-      latent_n_count[1:506],
-      tau[night],
-      zero_mean = 0
+    latent[1:n_global, night] ~ dcar_proper(
+      mu = latent_b0,
+      adj = adj[1:3782],
+      #weights = wts[1:3782],
+      num = latent_n_count[1:506],
+      tau = tau[night]
     )
+    #latent[1:n_global, night] <- latent_b0 + latent_spatial[1:n_global, night]
     #latent[1:n_global] <- latent_beta+ (latent_spatial[1:n_global] * 1/sqrt(tau))
     # 2. Wind / northward effect parameters,
     #  these end up getting multiplied by
     #  some direcitonal vectors so that
     #  going southward is harder and 
     #  northward is easier (as as example)
-    flow_x[1:n_global, night] <- alpha_wind[1] * wind_u[1:n_global, night]
-    flow_y[1:n_global, night] <- alpha_wind[2] * wind_v[1:n_global, night] 
     # 3. Transition probabilities (softmax over neighbors)
     for (fi in 1:N) {
       # neighbors of focal cell i (indices into latent)
       score[fi,1,night] <- 0#beta_focal
       for (j in 2:9) {
         # Project flow onto neighbor direction
-        score[fi,j,night] <- b0+ dir_vec[j,1]*flow_x[
+        score[fi,j,night] <- b0+ (dir_vec[j,1]*wind_u[
           focal_nb_ids[fi,j],
           night
-        ] + dir_vec[j,2]*flow_y[
+        ] + dir_vec[j,2]*wind_v[
           focal_nb_ids[fi,j],
           night
-        ] + 
-          alpha_north * north_vec[j]
+        ]) * alpha_wind
       }
       # Softmax to get probabilities
       transition_prob[fi,1:9,night] <-  softmax(score[fi, 1:n_neighbors,night])
