@@ -8,24 +8,15 @@ nimble_code <- nimbleCode({
   latent_b0 ~ dnorm(0, sd = 2)
   # 1. Latent landscape values (to be estimated)
   for(night in 1:n_scans){
-    for(cell in 1:nglobal){
-      mu[cell,night] <- latent_b0
-    }
     tau[night] ~ dgamma(3,1.5)
-    latent[1:n_global, night] ~ dcar_proper(
-      mu = latent_b0,
+    latent_spatial[1:n_global, night] ~ dcar_normal(
       adj = adj[1:3782],
-      #weights = wts[1:3782],
+      weights = wts[1:3782],
       num = latent_n_count[1:506],
       tau = tau[night]
     )
-    #latent[1:n_global, night] <- latent_b0 + latent_spatial[1:n_global, night]
-    #latent[1:n_global] <- latent_beta+ (latent_spatial[1:n_global] * 1/sqrt(tau))
-    # 2. Wind / northward effect parameters,
-    #  these end up getting multiplied by
-    #  some direcitonal vectors so that
-    #  going southward is harder and 
-    #  northward is easier (as as example)
+    latent[1:n_global, night] <- latent_b0 + latent_spatial[1:n_global, night]
+    
     # 3. Transition probabilities (softmax over neighbors)
     for (fi in 1:N) {
       # neighbors of focal cell i (indices into latent)
