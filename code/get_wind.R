@@ -31,13 +31,18 @@ url <- paste0(
   )
 )
 
+
+
+# if key needed for function
+#browseURL("https://developer.nrel.gov/docs/wind/wind-toolkit/wtk-conus-5min-v2-0-0-download/")
+
 # set payload
 payload <- list(
   api_key  = keyring::key_get("wind", "mfj"),
   wkt      = wkt,
   attributes = "winddirection_10m",
   names    = "2018",
-  interval = "5",
+  interval = "15",
   email    = "migfjimenez@gmail.com"
 )
 
