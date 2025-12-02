@@ -76,25 +76,30 @@ wind_100_szn <- wind_100 %>%
       TRUE ~ NA_character_   # anything outside these ranges
     )
   ) %>%
-  filter(!is.na(season))   
+  filter(!is.na(season))
+
+# create u and v dims
+wind_100_szn <- wind_100_szn %>%
+  mutate(
+    dir_rad = direction * pi / 180,  # convert degrees to radians
+    u = -speed * sin(dir_rad),
+    v = -speed * cos(dir_rad)
+  ) %>%
+  dplyr::select(-dir_rad)  
 
 wind_summary <- wind_100_szn %>%
   group_by(season, datetime) %>%
   summarise(
+    mean_u   = mean(u, na.rm = TRUE),
+    sd_u   = sd(u, na.rm = TRUE),
+    mean_v   = mean(v, na.rm = TRUE),
+    sd_v   = sd(v, na.rm = TRUE),
     mean_dir   = mean(direction, na.rm = TRUE),
     sd_dir     = sd(direction, na.rm = TRUE),
     mean_speed = mean(speed, na.rm = TRUE),
     sd_speed   = sd(speed, na.rm = TRUE),
     .groups = "drop"
   )
-
-wind_summary <- wind_summary %>%
-  mutate(
-    dir_rad = mean_dir * pi / 180,  # convert degrees to radians
-    u = -mean_speed * sin(dir_rad),
-    v = -mean_speed * cos(dir_rad)
-  ) %>%
-  dplyr::select(-dir_rad)  
 
 write.csv(wind_summary, "/Users/mjimenez/Desktop/stopover_uwi/data/wind/wind_summary.csv", row.names = FALSE)
 

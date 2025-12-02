@@ -6,7 +6,7 @@ source("code/setup.R")
 ############################################
 
   # --- File paths & site settings ---
-  filestart   <- "data/RadarData"     # base folder containing NEXRAD data structure
+  filestart   <- "data/nexrad"     # base folder containing NEXRAD data structure
   radar       <- "LOT"                                        # 3-letter NEXRAD site code 
   stopover_dir <- paste0(filestart, "/K", radar, "/stopover/")        # folder for clutter summary files
   stopover_raw <- paste0(stopover_dir, "raw/")                 # folder for raw downloaded radar files
@@ -18,42 +18,34 @@ source("code/setup.R")
   lat         <- site$LATITUDE_N                   # site latitude
   lon         <- site$LONGITUDE_W                  # site longitude
   
-  # Basegrid shapefile: radar polar grid with DEM info
-  basegrid    <- paste0("data/Basegrids_dem/K", radar, "_100km_super_grid_dem.gpkg")
-  base_dir    <- "data/Basegrids_clutter/"   # folder to store clutter-classified basegrid
-  base_plot <- "data/Basegrids_plot/"     # Basegrid plot directory
-  
   # --- Create output folders if they don't exist ---
   if (!dir.exists(stopover_raw)) dir.create(stopover_raw, recursive = TRUE)
-  if (!dir.exists(base_dir)) dir.create(base_dir, recursive = TRUE)
   
   # Set number of workers for parallel execution (leave 1 core free)
   n_workers <- parallel::detectCores() - 1
   plan(multisession, workers = n_workers) # start the parallel multisession
-  #plan(sequential)  # Explicitly stop using parallelism afterwards
 
 
 ############################################
-# SELECT ANALYSIS DATES (WINTER)
+# SELECT ANALYSIS DATES
 ############################################
 {
   # Target years for clutter analysis
-  years <- c(2020)              # can add more years as needed (e.g., c(2015, 2020, 2025))
+  years <- c(2018)              # can add more years as needed (e.g., c(2015, 2020, 2025))
   dates <- as.Date(character()) # Initialize empty vector for dates
   
-  # Loop through years and add winter periods
+  # Loop through years and seasons
   for (y in years) {
-    # January 1 to February 15 (mid-winter)
+    # spring = march 15 - june 15
     spring <- seq(as.Date(paste0(y, "-03-14")),
-                   as.Date(paste0(y, "-03-16")),
+                   as.Date(paste0(y, "-06-15")),
                    by = "day")
-    dates <- c(dates, spring)
-    
-    # December 1 to December 31 (early winter)
-    #fall <- seq(as.Date(paste0(y, "-09-01")),
-    #           as.Date(paste0(y, "-09-02")),
+
+    # # fall = august 15 - november 15
+    # fall <- seq(as.Date(paste0(y, "-10-03")),
+    #           as.Date(paste0(y, "-10-05")),
     #           by = "day")
-    #dates <- c(dates, fall)
+    dates <- c(spring)
   }
   
   # Convert to POSIXct in UTC
@@ -64,11 +56,11 @@ source("code/setup.R")
 # DOWNLOAD RADAR DATA (250s/1000 file)
 ###############################################
 # --- Function to download a single day's PVOL data in midday window ---
-download_for_day <- function(d) {
+download_nexrad <- function(d) {
   # Compute download time window relative to sunset 
   sunset_time <- sunset(d, lon, lat, force_tz = TRUE) # local sunset time in UTC
-  start_time  <- sunset_time - 1 * 3600               # 8 hrs before sunset 
-  end_time    <- sunset_time + 3 * 3600               # 5 hrs before sunset
+  start_time  <- sunset_time               
+  end_time    <- sunset_time + 2.5 * 3600               
   
   # Download Level-II polar volume data
   download_pvolfiles(
@@ -81,4 +73,4 @@ download_for_day <- function(d) {
 }
 
 # Download radar data for all selected days in parallel
-future_map(dates, download_for_day, .progress = TRUE)
+future_map(dates, download_nexrad, .progress = TRUE)
