@@ -52,7 +52,6 @@ rsconnect/
 .DS_Store
 
 # data and plots folders
-/data/*
 /plots/*
 /code/buildheight_crop.R
 /code/NEXRAD_exodus_calculation.R
