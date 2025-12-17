@@ -71,8 +71,9 @@ for(i in 1:n){
 
 # Eyes
 eye_r <- 2
-eye1 <- c(cx - c(4,-4,-4,4)[k], cy + c(4,4,-4,-4)[k])
-eye2 <- c(cx + c(4,4,-4,-4)[k], cy + c(4,-4,-4,4)[k])
+tmp_k <- rep(1:4, n_landscapes / 4)[k]
+eye1 <- c(cx - c(4,-4,-4,4)[tmp_k], cy + c(4,4,-4,-4)[tmp_k])
+eye2 <- c(cx + c(4,4,-4,-4)[tmp_k], cy + c(4,-4,-4,4)[tmp_k])
 for(eye in list(eye1, eye2)){
   for(i in 1:n){
     for(j in 1:n){
@@ -84,10 +85,10 @@ for(eye in list(eye1, eye2)){
 }
 
 # Mouth (arc)
-mouth_cx <- mouth_positions[[k]][[1]]
-mouth_cy <- mouth_positions[[k]][[2]]
+mouth_cx <- mouth_positions[[tmp_k]][[1]]
+mouth_cy <- mouth_positions[[tmp_k]][[2]]
 mouth_r <- 5
-orient <- mouth_positions[[k]][[3]]
+orient <- mouth_positions[[tmp_k]][[3]]
 
 for (i in 1:n) {
   for (j in 1:n) {

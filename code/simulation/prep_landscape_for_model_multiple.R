@@ -6,6 +6,7 @@ library(patchwork)
 library(gstat)
 library(sp)
 library(dplyr)
+library(parallel)
 
 
 source("./code/simulation/make_landscape_multiple.R")
@@ -106,6 +107,8 @@ nb <- spdep::poly2nb(
 # num = number of neighbors
 nb_info <- spdep::nb2WB(nb)
 
+test <- spdep::nb2mat(nb)
+
 # and then the directional vectors for wind stuff
 dir_vecs_array <- array(NA, dim = c(length(latent_ids), 9, 2))
 
@@ -142,14 +145,64 @@ v_mat <- lapply(
   dplyr::bind_cols() |> 
   as.matrix()
 
-# for testing
-# latent <- lapply(
-#   sim_list$wind_df,
-#   function(x) x["z"]
-# ) |> 
-#   dplyr::bind_cols() |> 
-#   as.matrix()
-# latent[is.na(latent)] <- 5
+# Build the adjacency matrix
+A <- matrix(
+  0,
+  ncol = nrow(u_mat),
+  nrow = nrow(u_mat)
+)
+for(i in 1:nrow(A)){
+  tmp_neighbors <- nb[[i]]
+  A[i,tmp_neighbors] <- 1
+}
+# make it symmetric
+A <- 1 * ((A + t(A)) > 0)
+# make diagonal zero
+diag(A) <- 0 
+
+# derive some variables to compute the generalized
+#  moran operator.
+n <- nrow(A)
+Q <- diag(rowSums(A)) - A
+
+# total weight of adjacency matrix
+
+
+S0 <- sum(A)
+
+#max number of eigenvectors to supply to the model
+mmax <- 50
+
+# make orthogonal basis of the covariate matrix
+M_night <-  array(
+  NA,
+  dim = c(nrow(u_mat), mmax, length(sim_list$landscape))
+)
+Q_night <- array(
+  NA,
+  dim = c(mmax, mmax, length(sim_list$landscape))
+)
+for(night in 1:length(sim_list$landscape)){
+  
+  X <- cbind(
+    1, u_mat[,night], v_mat[,night]
+  )
+  # 
+  XtX_inv <- solve(crossprod(X))           # (X'X)^{-1}
+  P <- X %*% (XtX_inv %*% t(X))            # n x n - low rank
+  P_perp <- diag(n) - P                     # n x n
+  # and compute the Moran operator
+  M <- P_perp %*% A %*% P_perp
+  # matrix decomposition
+  night_eig <- eigen(M, symmetric = TRUE)
+  
+  keep <- which(night_eig$values > 1e-6)   # threshold to remove zeros/negative
+  M_basis <- night_eig$vectors[, keep, drop=FALSE]
+  M_night[,,night] <- M_basis[,1:mmax]
+  Q_night[,,night] <- t(M_basis[,1:mmax]) %*% Q %*% M_basis[,1:mmax]
+
+}
+
 ## -----------------------------
 ## DATA LIST
 ## Observed values and fixed covariates
@@ -178,7 +231,10 @@ data_list <- list(
     nrow = 9,
     byrow = TRUE
   ),
-  north_vec = c(0,0,1,0,0,0,0,0,0)
+  north_vec = c(0,0,1,0,0,0,0,0,0),
+  M_night = M_night,
+  Q_night = Q_night,
+  zeroes = rep(0, dim(Q_night)[1])
 )
 
 dir_vec_norm <- data_list$dir_vec
@@ -216,7 +272,8 @@ constant_list <- list(
   starts = starts,
   # number of incoming neighbors for each destination cell
   counts = counts,
-  n_scans = ncol(observed_reflectivity)
+  n_scans = ncol(observed_reflectivity),
+  n_basis = dim(M_night)[2]
 )
 
 
@@ -253,112 +310,147 @@ for (i in 1:nrow(constant_list$focal_nb_ids)) {
 }
 
 
-inits_func <- function() {
-  list(
-    latent= matrix(
-      rnorm(
-        constant_list$n_global * constant_list$n_scans,
-        data_list$blurred_obs, 0.05),
-      nrow = constant_list$n_global ,
-      ncol = constant_list$n_scans
-    ),
-    #latent_spatial= matrix(
-    #  rnorm(
-    #    constant_list$n_global * constant_list$n_scans, 0, 1),
-    #  nrow = constant_list$n_global ,
-    #  ncol = constant_list$n_scans
-    #),
-    b0 = rnorm(1),
-    #latent_b0 = rnorm(1),
-    #blurred = rnorm(constant_list$N, 0,1),
-    transition_prob = init_transition_prob,
-    tmp_mu = array(
-      rnorm(prod(dim(init_transition_prob))),
-      dim = dim(init_transition_prob)
-    ),
-    sd_latent = runif(1, 0.5, 2),             # positive
-    sd_obs = runif(1, 0.5, 2),                # positive
-    alpha_wind = rnorm(1, 0, 0.3),              # length-2 vector
-    #alpha_north = rnorm(1, 0, 1),
-    tau = runif(constant_list$n_scans, 0.5, 2)                    # CAR precision
+t1 <- eigen(Q_night[,,4])
+min(t1$values)
+seed = 1
+data = data_list
+cons = constant_list
+itp = init_transition_prob
+
+run_MCMC_allcode <- function(seed, data, cons,itp) {
+  # packages
+  library(nimble)
+  
+  softmax <- nimbleFunction(
+    run = function(scores = double(1)) {
+      returnType(double(1))
+      max_s <- max(scores)
+      exp_s <- exp(scores - max_s)  # numerical stability
+      return(exp_s / sum(exp_s))
+    }
   )
-}
-softmax <- nimbleFunction(
-  run = function(scores = double(1)) {
-    returnType(double(1))
-    max_s <- max(scores)
-    exp_s <- exp(scores - max_s)  # numerical stability
-    return(exp_s / sum(exp_s))
+  assign('softmax', softmax, envir = .GlobalEnv)
+
+  inits_func <- function() {
+    list(
+      latent= matrix(
+        rnorm(
+          cons$n_global * cons$n_scans,
+          data$blurred_obs, 0.05),
+        nrow = cons$n_global ,
+        ncol = cons$n_scans
+      ),
+      Q_tmp = data$Q_night,
+      delta = matrix(
+        rnorm(
+           cons$n_basis * cons$n_scans
+        ),
+        nrow = cons$n_basis,
+        ncol = cons$n_scans
+      ),
+      b0 = rnorm(1),
+      transition_prob = itp,
+      tmp_mu = array(
+        rnorm(prod(dim(itp))),
+        dim = dim(itp)
+      ),
+      sd_delta = runif(cons$n_scans, 0.95, 1.05),             # positive
+      sd_obs = runif(1, 0.5, 2),                # positive
+      alpha_wind = rnorm(1, 0, 0.3)              # length-2 vector
+      #alpha_north = rnorm(1, 0, 1),
+    )
   }
-)
-
-
-source(
-  "./code/simulation/nimble/nexrad_multiple.R"
-)
-model <- nimbleModel(
-  code = nimble_code,
-  constants = constant_list,
-  data = data_list,
-  inits = inits_func()
-)
-
-conf <- configureMCMC(
-  model,
-  monitors = c(
-    "alpha_wind", #"alpha_north",
-    "sd_obs", "latent",
-    "b0",#, "latent_b0",
-    "tau"
+  source(
+    "./code/simulation/nimble/nexrad_multiple.R"
   )
-)
+  set.seed(seed)
+  core_inits <- inits_func()
+  model <- nimbleModel(
+    code = nimble_code,
+    constants = cons,
+    data = data,
+    inits = core_inits
+  )
+  
+  conf <- configureMCMC(
+    model,
+    monitors = c(
+      "alpha_wind", 
+      "sd_obs",
+      "b0", "delta",
+      "sd_delta"
+    )
+  )
+  
+  # remove individual samplers (if present)
+  conf$removeSamplers(c("alpha_wind",
+                        "b0"))#, "delta"))
+  
+  conf$addSampler(target = c("alpha_wind",
+                             "b0"), type = "AF_slice")
+  for(night in 1:cons$n_scans){
+    conf$addSampler(target = paste0(
+      "delta[",1:cons$n_basis, ",",night,"]"
+    ), type = "AF_slice")
+  }
 
-# remove individual samplers (if present)
-conf$removeSamplers(c("alpha_wind", "b0", "tau"))#, "latent_b0"))
+  
+  # build/compile/run MCMC
+  mcmc <- buildMCMC(conf)
+  Cmodel <- compileNimble(model)
+  
+  Csoftmax<- compileNimble(softmax, project = model)
+  Cmcmc <- compileNimble(mcmc, project = model)
+  
+  results <- runMCMC(
+    Cmcmc,
+    niter = 20000,
+    nburnin = 10000,
+    nchains = 1,
+    inits = core_inits,
+    progressBar = TRUE
+    )
 
-conf$addSampler(target = c("alpha_wind", "b0", "tau"), type = "AF_slice")
+  return(results)
+  
+}
 
 
-# build/compile/run MCMC
-mcmc <- buildMCMC(conf)
-Cmodel <- compileNimble(model)
 
-Csoftmax<- compileNimble(softmax, project = model)
-Cmcmc <- compileNimble(mcmc, project = model)
+my_cluster <- makeCluster(6)
 
-next_try <- runMCMC(Cmcmc, niter = 40000, nburnin = 10000, nchains = 3)
+#clusterExport(cl = my_cluster, "softmax")
 
-saveRDS(next_try, "nimble_out.RDS")
+chain_output <- parLapply(cl = my_cluster, X = 1:6, 
+                          fun = run_MCMC_allcode, 
+                          data = data_list, cons = constant_list,
+                          itp = init_transition_prob)
+
+# It's good practice to close the cluster when you're done with it.
+stopCluster(my_cluster)
 
 
-next_try <- readRDS("nimble_out.RDS")
+saveRDS(chain_output, "nimble_out.RDS")
 
-# first_try <- nimbleMCMC(
-#   nimble_code,
-#   data = data_list,
-#   monitor = c("alpha_wind", "alpha_north",
-#               "sd_obs", "latent",
-#               "b0",
-#                "transition_prob"),
-#   constants = constant_list,
-#   niter = 50000,
-#   nburnin = 25000,
-#   nchains = 2,
-#   thin = 2,
-#   inits = inits_func(),
-#   dimensions = list(
-#     transition_probs = c(420,9)
-#   )
-# )
-samples2 <- MCMCvis::MCMCsummary(next_try, params = c("alpha_wind", "tau", "b0" ))#"latent_b0"))
+
+
+samples2 <- MCMCvis::MCMCsummary(chain_output, params = c("alpha_wind", "b0", "sd_obs", "sd_delta"))
 round(samples2, 2)
-samples <- MCMCvis::MCMCchains(next_try)
+samples <- MCMCvis::MCMCchains(chain_output, params = "delta")
+
+source("./code/simulation/split_mcmc.R")
+
+#
+
+samples <- split_mcmc(samples)
+
+plot(samples[,"tau[1]"], type = "l")
 
 pairs(samples[, c( "b0", "tau[1]", "tau[2]", "tau[3]", "tau[4]")])
 
 hm <- cor(samples[, c("alpha_wind", "b0","sd_obs", "latent[307, 2]", "latent[226, 2]", "latent[123, 2]", "tau[1]", "tau[2]", "tau[3]", "tau[4]")])
 round(hm,2)
-kk <- MCMCvis::MCMCsummary(next_try, params = "latent")
+kk <- MCMCvis::MCMCsummary(chain_output, params = "latent")
 
 X_u <- data_list$dir_vec[,1] * data_list$wind_u[,2]
 X_v <- dir_vec_norm[,2] * wind_v_vec
@@ -366,19 +458,25 @@ X_north <- dir_vec_norm[,2]  # or whatever you use for the northward bias term
 
 cor(cbind(X_u, X_v, X_north))
 
-kk$map <- rep(1:4, each = 506)
+kk$map <- rep(1:constant_list$n_scans, each = 506)
 kk <- split(
   kk,
   factor(kk$map)
 )
-wind_df <- sim_list$wind_df[[4]]
-wind_df$est <- kk[[4]][,4] 
+
+test <- samples$delta[,,1] %*% t(data_list$M_night[,,1])
+test <- apply(test, 2, median)
+
+wind_df <- sim_list$wind_df[[1]]
+wind_df$est <- test
+
+#wind_df$est <- kk[[1]][,4] 
 to_plot <- wind_df[!is.na(wind_df$z),]
 # 
 p4 <- ggplot(to_plot, aes(row, col, fill = est)) +
   geom_raster() +
   scale_fill_viridis_c(option = "plasma", name = "Value") +
-  ggtitle("Estimated Landscape") +
+  ggtitle("M basis stuff") +
   coord_fixed(expand = FALSE) +
   theme_minimal()
 p4  

@@ -4,19 +4,26 @@ nimble_code <- nimbleCode({
   
   alpha_wind ~ dnorm(0, sd = 1)
   #alpha_north ~ dnorm(0, sd = 1)
-  b0 ~ dnorm(-1, sd = 2)
-  latent_b0 ~ dnorm(0, sd = 2)
-  # 1. Latent landscape values (to be estimated)
+  b0 ~ dnorm(-1, sd = 1)
+  
+  # reduced-rank spatial smoothing
+  
   for(night in 1:n_scans){
-    tau[night] ~ dgamma(3,1.5)
-    latent_spatial[1:n_global, night] ~ dcar_normal(
-      adj = adj[1:3782],
-      weights = wts[1:3782],
-      num = latent_n_count[1:506],
-      tau = tau[night]
-    )
-    latent[1:n_global, night] <- latent_b0 + latent_spatial[1:n_global, night]
-    
+    sd_delta[night] ~ T(dnorm(0, sd = 2), 0,)
+    tau[night] <- 1 / (sd_delta[night] * sd_delta[night])
+    Q_tmp[1:n_basis,1:n_basis,night] <- tau[night] * Q_night[1:n_basis,1:n_basis, night]
+   # n_basis = number of eigenvectors used
+      delta[1:n_basis, night] ~ dmnorm(
+        zeroes[1:n_basis],
+        prec = Q_tmp[1:n_basis, 1:n_basis, night]
+      )
+        
+    for(cell in 1:n_global){
+      latent[cell, night] <- inprod(
+        M_night[cell, 1:n_basis, night],
+        delta[1:n_basis, night]
+      )
+    }
     # 3. Transition probabilities (softmax over neighbors)
     for (fi in 1:N) {
       # neighbors of focal cell i (indices into latent)
