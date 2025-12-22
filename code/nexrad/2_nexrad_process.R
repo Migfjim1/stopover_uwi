@@ -8,85 +8,125 @@ update_docker(mistnet=TRUE)
 mltplry=4
 
 # set up env
-radar_meta=read.csv("/Users/mjimenez/Desktop/stopover_uwi/data/nexrad_site_list_with_utm.csv")
-dir_raw="/Users/mjimenez/Desktop/stopover_uwi/data/nexrad/KLOT/stopover/raw"
-dir_processed="/Users/mjimenez/Desktop/stopover_uwi/data/nexrad/KLOT/stopover/processed"
-radar_sites       <- c("LOT")                                        # 3-letter NEXRAD site code 
+base_dir <- "/Volumes/Expansion/stopover_uwi/data"
+radar_meta <- read.csv(paste0(base_dir, "/nexrad_site_list_with_utm.csv"))
+nexrad_dir <- paste0(base_dir, "/nexrad")
 
-for(r in radar_sites){
-  radar_loc=subset(radar_meta,SITE==r)
-  lat=radar_loc$LATITUDE_N
-  lon=-radar_loc$LONGITUDE_W
-  r1 <- raster(nrows=105*mltplry, ncols=105*mltplry, xmn=-lon-2, xmx=-lon+2, ymn=lat-2, ymx=lat+2)
-  dimx=dim(r1)[1]
-  dimy=dim(r1)[2]
+# set parameters for forloop
+radar_sites <- c("KLOT")
+years       <- c(2015, 2019, 2023) 
+seasons     <- c("spring", "fall")
+
+# run forloop
+for (r in radar_sites) {
   
-  # create list of radar files, drop _MDM files
-  radar_files <- list.files(dir_raw, full.names = TRUE)
-  radar_files <- radar_files[!grepl("_MDM", radar_files)] # drop MDM files
+  radar_loc <- subset(radar_meta, SITE == gsub("^K", "", r))
+  lat <- radar_loc$LATITUDE_N
+  lon <- -radar_loc$LONGITUDE_W
   
-  for(f in radar_files){
-    
-    file_name <- basename(f)
-    message("processing: ", file_name)
-    
-    tryCatch({
-      # apply mistnet algorithm (screen out precipitation)
-      mistnet_pvol <- apply_mistnet(file=f, verbose = FALSE,
-                                    mistnet_elevations = c(0.5, 1.5, 2.5, 3.5, 4.5))
+  r1 <- raster(
+    nrows = 105 * mltplry,
+    ncols = 105 * mltplry,
+    xmn = -lon - 2,
+    xmx = -lon + 2,
+    ymn = lat - 2,
+    ymx = lat + 2
+  )
+  
+  dimx <- dim(r1)[1]
+  dimy <- dim(r1)[2]
+  
+  for (yr in years) {
+    for (ssn in seasons) {
       
-      # calculate vertical profile and apply range correction on ppi
-      # question 1: When/how to apply range correction based on R filter? Same re: 0.5 angle scan?
-      # question 2: Am I missing a step re: eta conversion? (I'm taking that value from integrate_to_ppi)
-      # question 3: Guo vs. Horton - range limit?
-      example_vp <- calculate_vp(f, mistnet = TRUE, n_layer = 25) 
-      my_corrected_ppi <- integrate_to_ppi(mistnet_pvol, example_vp, raster = r1) 
-
-      # create a filter for voxels with adjustment factors less than 10
-      # maybe arbitrary 
-      my_corrected_ppi$data$Range_Correction_Filter <- ifelse(
-        my_corrected_ppi$data$R > 10, -99, 1
+      dir_raw <- file.path(
+        nexrad_dir, r, "stopover", "raw", yr, ssn
       )
       
-      # extract eta from the SpatialGridDataFrame
-      eta <- my_corrected_ppi$data$eta_sum
+      if (!dir.exists(dir_raw)) {
+        message("skipping missing dir: ", dir_raw)
+        next
+      }
       
-      # reshape to matrix form
-      dim(eta) <- c(dimy, dimx)
-      
-      # rotation helper
-      rotate <- function(x) t(apply(x, 2, rev))
-      
-      # rotate and flip
-      eta <- rotate(eta)[, c(dimy:1)]
-      
-      # turn matrices into terra rasters
-      r_eta_t <- rast(eta)
-      
-      # set extent
-      ext <- ext(my_corrected_ppi$data)
-      ext(r_eta_t) <- ext
-      
-      # set crs
-      crs(r_eta_t) <- "+proj=longlat +datum=WGS84 +no_defs"
-      
-      # make a SpatRaster with two layers
-      r_stack <- c(r_eta_t)
-      
-      # apply layer names
-      names(r_stack) <- c("eta")
-      
-      # write with terra
-      writeRaster(
-        r_stack,
-        file.path(dir_processed, paste0(file_name, ".tif")),
-        overwrite = TRUE
+      dir_processed_base <- file.path(
+        nexrad_dir, r, "stopover", "processed"
       )
       
-      message("finished: ", file_name)
+      dir_processed <- file.path(
+        dir_processed_base, yr, ssn
+      )
       
-    }, error = function(e) {
-      message("skipped: ", file_name, " — error: ", e$message)
-    })
+      dir.create(dir_processed, recursive = TRUE, showWarnings = FALSE)
+      
+      radar_files <- list.files(dir_raw, full.names = TRUE)
+      radar_files <- radar_files[!grepl("_MDM", radar_files)]
+      
+      for (f in radar_files) {
+        
+        file_name <- basename(f)
+        message("processing: ", r, " | ", yr, " | ", ssn, " | ", file_name)
+        
+        tryCatch({
+          
+          mistnet_pvol <- apply_mistnet(
+            file = f,
+            verbose = FALSE,
+            mistnet_elevations = c(0.5, 1.5, 2.5, 3.5, 4.5)
+          )
+          
+          example_vp <- calculate_vp(
+            f,
+            mistnet = TRUE,
+            n_layer = 25
+          )
+          
+          my_corrected_ppi <- integrate_to_ppi(
+            mistnet_pvol,
+            example_vp,
+            raster = r1
+          )
+          
+          my_corrected_ppi$data$Range_Correction_Filter <- ifelse(
+            my_corrected_ppi$data$R > 10, -99, 1
+          )
+          
+          eta <- my_corrected_ppi$data$VIR
+          rcf <- my_corrected_ppi$data$Range_Correction_Filter
+          
+          dim(eta) <- c(dimy, dimx)
+          dim(rcf) <- c(dimy, dimx)
+          
+          rotate <- function(x) t(apply(x, 2, rev))
+          eta <- rotate(eta)[, c(dimy:1)]
+          rcf <- rotate(rcf)[, c(dimy:1)]
+          
+          r_eta <- rast(eta)
+          r_rcf <- rast(rcf)
+          
+          ext(r_eta) <- ext(my_corrected_ppi$data)
+          ext(r_rcf) <- ext(my_corrected_ppi$data)
+          crs(r_eta) <- "+proj=longlat +datum=WGS84 +no_defs"
+          crs(r_rcf) <- "+proj=longlat +datum=WGS84 +no_defs"
+          
+          # combine and write
+          r_stack <- rast(list(r_eta, r_rcf))
+          names(r_stack) <- c("eta_sum", "rcf")
+          
+          writeRaster(
+            r_stack,
+            filename = file.path(dir_processed, paste0(file_name, ".tif")),
+            overwrite = TRUE
+          )
+          
+          message("finished: ", file_name)
+          
+        }, error = function(e) {
+          message(
+            "skipped: ", file_name,
+            " — error: ", e$message
+          )
+        })
+      }
+    }
   }
 }

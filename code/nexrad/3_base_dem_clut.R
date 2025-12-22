@@ -2,13 +2,13 @@
 source("code/setup.R")
 
 # set base directory
-base_dir   <- "data/nexrad"   
+base_dir   <- "/Volumes/Expansion/stopover_uwi/data/nexrad"   
 
 # set list of radars
 radar_list     <- c("LOT")
 
 # set years for clutter mask est
-clut_years <- c(2018)
+clut_years <- c(2009)
 
 # NEXRAD site identifier (e.g. LOT = KLOT (aka Chicago radar))
 nexrad_n  <- read.csv("data/nexrad_site_list_with_utm.csv")%>% # Radar site metadata
@@ -369,8 +369,6 @@ clutter_sum <- clutter_counts %>%
   left_join(range_stats, by = "range") %>%
   mutate(zpropz = (propz - meanpropz) / sdpropz)
 
-summary(clutter_sum)
-
 #############################
 # CLASSIFY CLUTTER 
 #############################
@@ -392,8 +390,6 @@ clutter_sum <- clutter_sum %>%
 #                      1, 0)                    # mark as clutter (1) or not (0)
 #   )
 
-summary(clutter_sum)
-
 #############################
 # JOIN & EXPORT GIS OUTPUTS
 #############################
@@ -412,4 +408,17 @@ base_clutter <- st_transform(base_clutter, crs = 4326) # converts from UTM -> lo
 
 # --- Export to GIS formats ---
 # Save shapefile with clutter classification
-st_write(base_clutter, paste0(base_dir,"/K", r,"/clutter/masks", "/K", r, "_100km_super_grid_clutter.gpkg"), delete_dsn = TRUE)  # overwrites cleanly
+# build output directory
+out_dir <- paste0(base_dir, "/K", r, "/clutter/masks")
+
+# create directories if they don't exist
+if (!dir.exists(out_dir)) {
+  dir.create(out_dir, recursive = TRUE)
+}
+
+# write gpkg
+st_write(
+  base_clutter,
+  paste0(out_dir, "/K", r, "_100km_super_grid_clutter.gpkg"),
+  delete_dsn = TRUE
+)

@@ -20,7 +20,7 @@ mask <- st_read("data/nexrad/KLOT/clutter/masks/KLOT_100km_super_grid_clutter.gp
 #                91, 94)
 # 
 # peak_df <- peak_df[peak_df$samplingperiod %in% keep_ids, ]
-
+# 
 peak_files <- peak_df$filename
 
 ras_list <- list()
@@ -44,10 +44,15 @@ for (f in peak_files) {
   }
   
   # read only the eta layer
-  r <- rast(tif_path)$eta
+  r <- rast(tif_path)
+  
+  eta <- r$eta
+  rcf <- r$rcf
+  
+  r_masked <- mask(eta, rcf == 1, maskvalues = 0)
 
   # store it
-  ras_list[[idx]] <- r
+  ras_list[[idx]] <- r_masked
   idx <- idx + 1
 }
 
@@ -62,6 +67,9 @@ cook <- st_read(shp_file)
 cook_proj <- st_transform(cook, crs(eta_mean))
 cook_vect <- vect(cook_proj)
 eta_cook <- crop(eta_mean, cook_vect) |> mask(cook_vect)
+
+plot(eta_cook)
+
 # crop mask
 # reproject cook to match mask
 cook_mask_crs <- st_transform(cook, st_crs(mask))
@@ -70,37 +78,17 @@ mask_cook <- st_intersection(mask, cook_mask_crs)
 # reproject mask to raster CRS
 mask_proj <- st_transform(mask_cook, crs(eta_mean))
 
-# plots
-ggplot(mask_cook) +
-  geom_sf(aes(fill = clutter), color = NA) +
-  scale_fill_viridis_c(option = "magma") +
-  theme_minimal() +
-  labs(fill = "clutter")
-
-eta_df <- as.data.frame(eta_cook, xy = TRUE)  # keep x/y coords
-names(eta_df)[3] <- "eta"                     # rename layer if needed
-
-ggplot(eta_df) +
-  geom_raster(aes(x = x, y = y, fill = eta)) +
-  scale_fill_viridis_c(option = "magma") +
-  coord_equal() +
-  theme_minimal()
-
-
-eta_mean_sub <- eta_cook
-eta_mean_sub[eta_mean_sub <= 4000] <- NA
-plot(eta_mean_sub)
 
 writeRaster(eta_cook, "data/nexrad/KLOT/stopover/averaged/stopover_cook.tif", overwrite = TRUE)
 
 
 # #######################################################
 # ########### Horton ####################################
-# horton <- rast("/Users/mikkojimenez/Library/Mobile Documents/com~apple~CloudDocs/Desktop/csu/phd/projects/urban stopover/urbanstopover_git/urbanstopover/data/stopover_tifs/spring_stopover_2500_v9.tif")
-# 
-# cook_proj_hort <- st_transform(cook, crs(horton))
-# cook_vect_hort <- vect(cook_proj_hort)
-# cook_horton <- crop(horton, cook_vect_hort) |> mask(cook_vect_hort)
-# 
-# plot(cook_horton)
+horton <- rast("/Users/mjimenez/Library/Mobile Documents/com~apple~CloudDocs/Desktop/csu/phd/projects/urban stopover/urbanstopover_git/urbanstopover/data/stopover_tifs/spring_stopover_2500_v9.tif")
+
+cook_proj_hort <- st_transform(cook, crs(horton))
+cook_vect_hort <- vect(cook_proj_hort)
+cook_horton <- crop(horton, cook_vect_hort) |> mask(cook_vect_hort)
+
+plot(cook_horton)
 

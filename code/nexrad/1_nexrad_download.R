@@ -6,7 +6,7 @@ source("code/setup.R")
 ############################################
 
   # --- File paths & site settings ---
-  filestart   <- "data/nexrad"     # base folder containing NEXRAD data structure
+  filestart   <- "/Volumes/Expansion/stopover_uwi/data/nexrad"     # base folder containing NEXRAD data structure
   radar       <- "LOT"                                        # 3-letter NEXRAD site code 
   stopover_dir <- paste0(filestart, "/K", radar, "/stopover/")        # folder for clutter summary files
   stopover_raw <- paste0(stopover_dir, "raw/")                 # folder for raw downloaded radar files
@@ -29,48 +29,67 @@ source("code/setup.R")
 ############################################
 # SELECT ANALYSIS DATES
 ############################################
-{
-  # Target years for clutter analysis
-  years <- c(2018)              # can add more years as needed (e.g., c(2015, 2020, 2025))
-  dates <- as.Date(character()) # Initialize empty vector for dates
   
-  # Loop through years and seasons
-  for (y in years) {
-    # spring = march 15 - june 15
-    spring <- seq(as.Date(paste0(y, "-03-14")),
-                   as.Date(paste0(y, "-06-15")),
-                   by = "day")
-
-    # # fall = august 15 - november 15
-    # fall <- seq(as.Date(paste0(y, "-10-03")),
-    #           as.Date(paste0(y, "-10-05")),
-    #           by = "day")
-    dates <- c(spring)
-  }
-  
-  # Convert to POSIXct in UTC
-  dates <- as.POSIXct(dates, tz = "UTC")
+# define helper for seasons
+get_season <- function(date) {
+  mmdd <- format(date, "%m-%d")
+  if (mmdd >= "03-15" & mmdd <= "06-15") return("spring")
+  if (mmdd >= "08-15" & mmdd <= "11-15") return("fall")
+  return(NA)
 }
+  
+years <- c(2015, 2019, 2023)
+  
+date_list <- lapply(years, function(y) {
+  spring <- seq(as.Date(paste0(y, "-03-15")), as.Date(paste0(y, "-06-15")), "day")
+  fall   <- seq(as.Date(paste0(y, "-08-15")), as.Date(paste0(y, "-11-15")), "day")
+  dates  <- c(spring, fall)
+  data.frame(
+    date   = dates,
+    year   = y,
+    season = sapply(dates, get_season),
+    stringsAsFactors = FALSE
+  )
+})
+  
+dates_df <- do.call(rbind, date_list)
+  
+# convert to POSIXct
+dates_df$datetime <- as.POSIXct(dates_df$date, tz = "UTC")
 
 ###############################################
 # DOWNLOAD RADAR DATA (250s/1000 file)
 ###############################################
-# --- Function to download a single day's PVOL data in midday window ---
-download_nexrad <- function(d) {
+download_nexrad <- function(row) {
+  
+  d      <- row$datetime
+  year   <- row$year
+  season <- row$season
+  
+  # build output directory
+  out_dir <- file.path(stopover_raw, year, season)
+  
+  # create folder if needed
+  if (!dir.exists(out_dir)) dir.create(out_dir, recursive = TRUE)
+  
   # Compute download time window relative to sunset 
-  sunset_time <- sunset(d, lon, lat, force_tz = TRUE) # local sunset time in UTC
+  sunset_time <- sunset(d, lon, lat, force_tz = TRUE)
   start_time  <- sunset_time               
   end_time    <- sunset_time + 2.5 * 3600               
   
-  # Download Level-II polar volume data
+  # Download Level-II data
   download_pvolfiles(
     date_min  = start_time,
     date_max  = end_time,
     radar     = paste0("K", radar),
-    directory = stopover_raw,
+    directory = out_dir,
     directory_tree = FALSE
   )
 }
 
 # Download radar data for all selected days in parallel
-future_map(dates, download_nexrad, .progress = TRUE)
+future_map(split(dates_df, seq_len(nrow(dates_df))), 
+           download_nexrad, 
+           .progress = TRUE)
+
+# ~ 30min for one radar
