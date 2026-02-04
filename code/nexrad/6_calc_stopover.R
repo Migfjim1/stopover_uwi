@@ -5,14 +5,21 @@
 source("code/setup.R")
 
 # folder with .tif scans
-nexrad_proc_fold <- "data/nexrad/KLOT/stopover/processed"
+nexrad_proc_fold <- "/Volumes/Expansion/stopover_uwi/data/nexrad/KLOT/stopover/processed/2015/fall"
 # read in peak df
-peak_df <- read.csv("data/nexrad/KLOT/stopover/dfs/peak_df.csv")
+peak_df <- read.csv("/Volumes/Expansion/stopover_uwi/data/nexrad/KLOT/stopover/dfs/peak_df_2015.csv")
 # folder containing the single shapefile
 shp_dir <- "data/urban_bounds/Cook"
 shp_file <- list.files(shp_dir, pattern = "\\.shp$", full.names = TRUE)
 # mask raster
 mask <- st_read("data/nexrad/KLOT/clutter/masks/KLOT_100km_super_grid_clutter.gpkg")
+
+# TEMPORARY SEASON BREAK
+peak_sp <- peak_df %>% 
+  filter(season == "spring")
+
+peak_fa <- peak_df %>% 
+  filter(season == "fall")
 
 # need to figure out a way to identify good curves, until then these are manually picked out nights
 # keep_ids <- c(13, 26, 29, 30, 37, 44, 46, 48, 49, 54, 55,
@@ -21,7 +28,7 @@ mask <- st_read("data/nexrad/KLOT/clutter/masks/KLOT_100km_super_grid_clutter.gp
 # 
 # peak_df <- peak_df[peak_df$samplingperiod %in% keep_ids, ]
 # 
-peak_files <- peak_df$filename
+peak_files <- peak_fa$filename
 
 ras_list <- list()
 idx <- 1  # manual counter
@@ -45,8 +52,8 @@ for (f in peak_files) {
   
   # read only the eta layer
   r <- rast(tif_path)
-  
-  eta <- r$eta
+
+  eta <- r$eta_sum
   rcf <- r$rcf
   
   r_masked <- mask(eta, rcf == 1, maskvalues = 0)
@@ -60,27 +67,33 @@ ras_stack <- rast(ras_list)
 
 eta_mean <- app(ras_stack, mean, na.rm = TRUE)
 
+################ CHANGE TO TIGER BOUNDS ################ 
 # read in shp
-cook <- st_read(shp_file)
+tig_bounds <- st_read("/Volumes/Expansion/stopover_uwi/data/city_bounds/tl_2025_us_uac20.shp")
+chi_bounds <- tig_bounds %>%
+  dplyr::filter(GEOID20 == "16264")
+
+################ CHANGE TO TIGER BOUNDS ################ 
 
 # crop eta raster
-cook_proj <- st_transform(cook, crs(eta_mean))
-cook_vect <- vect(cook_proj)
-eta_cook <- crop(eta_mean, cook_vect) |> mask(cook_vect)
+chi_bounds <- st_transform(chi_bounds, crs(eta_mean))
+chi_vect <- vect(chi_bounds)
+eta_cook <- crop(eta_mean, chi_vect) |> mask(chi_vect)
 
 plot(eta_cook)
 
+################ MAKE CLUTTER NA ################ 
 # crop mask
 # reproject cook to match mask
-cook_mask_crs <- st_transform(cook, st_crs(mask))
+cook_mask_crs <- st_transform(chi_bounds, st_crs(mask))
 # crop mask to cook county
 mask_cook <- st_intersection(mask, cook_mask_crs)
 # reproject mask to raster CRS
 mask_proj <- st_transform(mask_cook, crs(eta_mean))
+################ MAKE CLUTTER NA ################ 
 
 
 writeRaster(eta_cook, "data/nexrad/KLOT/stopover/averaged/stopover_cook.tif", overwrite = TRUE)
-
 
 # #######################################################
 # ########### Horton ####################################

@@ -14,7 +14,7 @@ nexrad_dir <- paste0(base_dir, "/nexrad")
 
 # set parameters for forloop
 radar_sites <- c("KLOT")
-years       <- c(2015, 2019, 2023) 
+years       <- c(2023) 
 seasons     <- c("spring", "fall")
 
 # run forloop

@@ -2,9 +2,11 @@
 source("code/setup.R")
 
 # set output dir
-out_dir <- "./data/nexrad/KLOT/stopover/dfs"
+out_dir <- "/Volumes/Expansion/stopover_uwi/data/nexrad/KLOT/stopover/dfs"
 # read in gam df
-gam_df <- read.csv("/Users/mjimenez/Desktop/stopover_uwi/data/nexrad/KLOT/stopover/dfs/gam_df.csv")
+gam_df <- read.csv("/Volumes/Expansion/stopover_uwi/data/nexrad/KLOT/stopover/dfs/gam_df_2015.csv")
+# set year
+y <- "2015"
 
 # ensure datetime fields are correct data class
 gam_df <- gam_df %>%
@@ -175,19 +177,32 @@ peak_df <- gam_df_peak %>%
   group_by(samplingperiod) %>%
   group_modify(~ {
     df <- .
-    # if no GAM positive peak, return a row with NA
-    if(all(is.na(df$gam_hour_after_sunset))) {
+    # if no gam positive peak, return a row with na
+    if (all(is.na(df$gam_hour_after_sunset))) {
       tibble(
         samplingperiod = df$samplingperiod[1],
         gam_hour_after_sunset = NA_real_,
-        hour_after_sunset = NA_real_
+        hour_after_sunset = NA_real_,
+        datetime = as.POSIXct(NA)
       )
     } else {
-      # select row with hour_after_sunset closest to GAM peak hour
+      # select row with hour_after_sunset closest to gam peak hour
       df %>% slice_min(abs(hour_after_sunset - gam_hour_after_sunset), n = 1)
     }
   }) %>%
-  ungroup()
+  ungroup() %>%
+  mutate(
+    date = as.Date(datetime),
+    year = year(date),
+    season = case_when(
+      date >= as.Date(paste0(year, "-03-15")) &
+        date <= as.Date(paste0(year, "-06-15")) ~ "spring",
+      date >= as.Date(paste0(year, "-08-15")) &
+        date <= as.Date(paste0(year, "-11-15")) ~ "fall",
+      TRUE ~ NA_character_
+    )
+  ) %>%
+  dplyr::select(-date, -year)
 
 # write file
-write.csv(peak_df, paste0(out_dir,"/peak_df.csv"))
+write.csv(peak_df, paste0(out_dir,"/peak_df_", y, ".csv"))

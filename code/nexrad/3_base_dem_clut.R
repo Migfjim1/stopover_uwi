@@ -8,7 +8,7 @@ base_dir   <- "/Volumes/Expansion/stopover_uwi/data/nexrad"
 radar_list     <- c("LOT")
 
 # set years for clutter mask est
-clut_years <- c(2009)
+clut_years <- c(2019)
 
 # NEXRAD site identifier (e.g. LOT = KLOT (aka Chicago radar))
 nexrad_n  <- read.csv("data/nexrad_site_list_with_utm.csv")%>% # Radar site metadata
@@ -175,7 +175,7 @@ for (r in radar_list) {
   
   # make directories
   clutter_dir <- paste0(base_dir, "/K", r, "/clutter/")        # folder for clutter summary files
-  clutter_raw <- paste0(clutter_dir, "raw/")                 # folder for raw downloaded radar files
+  clutter_raw <- paste0(clutter_dir, 2019)                 # folder for raw downloaded radar files
   
   # --- Create output folders if they don't exist ---
   if (!dir.exists(clutter_dir)) dir.create(clutter_dir, recursive = TRUE)
@@ -419,6 +419,6 @@ if (!dir.exists(out_dir)) {
 # write gpkg
 st_write(
   base_clutter,
-  paste0(out_dir, "/K", r, "_100km_super_grid_clutter.gpkg"),
+  paste0(out_dir, "/K", r, "_100km_super_grid_clutter_", y, ".gpkg"),
   delete_dsn = TRUE
 )

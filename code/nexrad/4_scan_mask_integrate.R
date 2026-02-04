@@ -1,22 +1,25 @@
 # run setup script to install necessary packages
 source("code/setup.R")
 
-base_dir <- "/Volumes/Expansion/stopover_uwi/data"
+# set base directory
+base_dir <- "/Volumes/Expansion/stopover_uwi/data/"
 # set output dir
 out_dir <- file.path(base_dir, "nexrad/KLOT/stopover/dfs")
 # read in radar metadata
 radar_meta <- read.csv(file.path(base_dir, "nexrad_site_list_with_utm.csv"))
+# set year (if doing year by year)
+y <- "2015"
 
 ## create file list for loop
 loop_files <- list.files(
-  file.path(base_dir, "data/nexrad/KLOT/stopover/processed"),
+  file.path(paste0(base_dir, "nexrad/KLOT/stopover/processed/", y)),
   pattern = "\\.tif$",
   recursive = TRUE,
   full.names = TRUE
 )
 
 # blockage/clutter layers
-mask <- st_read(file.path(base_dir, "nexrad/KLOT/clutter/masks/KLOT_100km_super_grid_clutter.gpkg"))
+mask <- st_read(file.path(base_dir, "nexrad/KLOT/clutter/masks/KLOT_100km_super_grid_clutter_2015.gpkg"))
 
 # make mask a vector
 mask_v <- vect(mask)
@@ -100,4 +103,4 @@ for (s in loop_files) {
   gam_df <- rbind(gam_df, row)
 }
 
-write.csv(gam_df, paste0(out_dir,"/gam_df.csv"), row.names = FALSE)
+write.csv(gam_df, paste0(out_dir, "/gam_df_", y,".csv"), row.names = FALSE)
