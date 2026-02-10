@@ -96,7 +96,7 @@ peak_results <- gam_df %>%
 # view results
 peak_results
 
-out_folder <- "/Users/mjimenez/Desktop/stopover_uwi/plots/exodus_plots"
+out_folder <- "/Volumes/Expansion/stopover_uwi/plots/exodus_plots"
 dir.create(out_folder, showWarnings = FALSE)
 
 for(i in seq_len(nrow(peak_results))) {
