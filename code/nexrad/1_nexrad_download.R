@@ -6,7 +6,7 @@ source("code/setup.R")
 ############################################
 
   # --- File paths & site settings ---
-  filestart   <- "/Volumes/Expansion/stopover_uwi/data/nexrad"     # base folder containing NEXRAD data structure
+  filestart   <- "/Volumes/malort2/stopover_uwi/data/nexrad"     # base folder containing NEXRAD data structure
   radar       <- "LOT"                                        # 3-letter NEXRAD site code 
   stopover_dir <- paste0(filestart, "/K", radar, "/stopover/")        # folder for clutter summary files
   stopover_raw <- paste0(stopover_dir, "raw/")                 # folder for raw downloaded radar files
@@ -38,7 +38,7 @@ get_season <- function(date) {
   return(NA)
 }
   
-years <- c(2015, 2019, 2023)
+years <- c(2019, 2020, 2021, 2022, 2023)
   
 date_list <- lapply(years, function(y) {
   spring <- seq(as.Date(paste0(y, "-03-15")), as.Date(paste0(y, "-06-15")), "day")
@@ -74,8 +74,8 @@ download_nexrad <- function(row) {
   
   # Compute download time window relative to sunset 
   sunset_time <- sunset(d, lon, lat, force_tz = TRUE)
-  start_time  <- sunset_time               
-  end_time    <- sunset_time + 2.5 * 3600               
+  start_time  <- sunset_time - 1 * 3600               
+  end_time    <- sunset_time + 3 * 3600               
   
   # Download Level-II data
   download_pvolfiles(
@@ -92,4 +92,3 @@ future_map(split(dates_df, seq_len(nrow(dates_df))),
            download_nexrad, 
            .progress = TRUE)
 
-# ~ 30min for one radar

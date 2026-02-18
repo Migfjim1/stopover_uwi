@@ -2,105 +2,126 @@
 source("code/setup.R")
 
 # set base directory
-base_dir <- "/Volumes/Expansion/stopover_uwi/data/"
+base_dir <- "/Volumes/malort1/stopover_uwi/data"
 # set output dir
 out_dir <- file.path(base_dir, "nexrad/KLOT/stopover/dfs")
 # read in radar metadata
 radar_meta <- read.csv(file.path(base_dir, "nexrad_site_list_with_utm.csv"))
 # set year (if doing year by year)
-y <- "2015"
+years <- c("2015", "2019", "2023")
+seasons <- c("spring", "fall")
 
-## create file list for loop
-loop_files <- list.files(
-  file.path(paste0(base_dir, "nexrad/KLOT/stopover/processed/", y)),
-  pattern = "\\.tif$",
-  recursive = TRUE,
-  full.names = TRUE
-)
-
-# blockage/clutter layers
-mask <- st_read(file.path(base_dir, "nexrad/KLOT/clutter/masks/KLOT_100km_super_grid_clutter_2015.gpkg"))
-
-# make mask a vector
-mask_v <- vect(mask)
-
-# create empty df
-gam_df <- data.frame(
-  filename = character(),
-  datetime = as.POSIXct(character(), tz="UTC"),
-  mean_eta = numeric(),
-  median_eta = numeric(),
-  max_pixels = numeric(),
-  pixels_not_rain = numeric(),
-  sunset = as.POSIXct(character(), tz="UTC"),
-  sunrise = as.POSIXct(character(), tz="UTC"),
-  hour_after_sunset = numeric()
-)
-
-for (s in loop_files) {
-  # write filename
-  filename <- sub("\\.tif$", "", basename(s))
-  
-  # read in scan as aster
-  scan <- rast(s)
-  # crop and mask
-  scan_crop <- crop(scan, mask_v)
-  scan_crop <- mask(scan_crop, mask_v)
-  # rasterize polygon fields to raster grid
-  clutter_r <- rasterize(mask_v, scan_crop, field="clutter")
-  pblock_r  <- rasterize(mask_v, scan_crop, field="pblock")
-  # combine with the original scan stack
-  scan_crop <- c(scan_crop, clutter_r, pblock_r)
-  names(scan_crop) <- c("eta", "rcf", "clutter", "pblock")
-  # create eta_masked layer
-  eta_masked <- scan_crop[["eta"]]              # start with eta
-  eta_masked <- ifel(scan_crop[["clutter"]] == 1, NA, eta_masked)
-  # combine all layers
-  scan_crop <- c(scan_crop, eta_masked)
-  names(scan_crop) <- c("eta", "rcf", "clutter", "pblock", "eta_masked")
-  
-  # plots (optional)
-  # make a 2x2 layout
-  # par(mfrow = c(2, 2), mar = c(4, 4, 3, 2))  # 2x2, small margins
-  # plot(scan_crop[["eta"]], main = "eta")
-  # plot(scan_crop[["clutter"]], main = "clutter")
-  # plot(scan_crop[["pblock"]], main = "pblock")
-  
-  # create datetime and sep into date and time
-  datetime <- as.POSIXct(substr(filename, 5, 12) |> paste0(substr(filename, 14, 19)), format = "%Y%m%d%H%M%S", tz = "UTC")
-  date <- as.Date(datetime)
-  time <- format(datetime, format = "%H:%M:%S")
-  # calculate sunset and sunrise for site
-  site <- substr(filename,2,4)
-  radar_loc <- subset(radar_meta,SITE==site)
-  lat <- radar_loc$LATITUDE_N
-  lon <- radar_loc$LONGITUDE_W
-  sunset_time <- sunset(date-1, lon, lat, tz = "UTC", force_tz = TRUE) # local sunset time in UTC
-  sunrise_time <- sunrise(date, lon, lat, tz = "UTC", force_tz = TRUE) # local sunset time in UTC
-  hour_after_sunset <- as.numeric(difftime(datetime,sunset_time, units = "hours"))
-  # convert to df
-  df <- as.data.frame(scan_crop)
-  # count pixels removed
-  max_pixels <- length(df$eta)
-  pixels_not_rain <- sum(df$clutter != 1, na.rm=TRUE)
-  # get mean/median eta values
-  mean_eta <- mean(df$eta_masked, na.rm = TRUE) 
-  median_eta <- median(df$eta_masked, na.rm = TRUE)
-  # create one-row df
-  row <- data.frame(
-    filename = filename,
-    datetime = datetime,
-    mean_eta = mean_eta,
-    median_eta = median_eta,
-    max_pixels = max_pixels,
-    pixels_not_rain = pixels_not_rain,
-    sunset = sunset_time,
-    sunrise = sunrise_time,
-    hour_after_sunset = hour_after_sunset
-  )
-  
-  # add row to full dataset
-  gam_df <- rbind(gam_df, row)
+for (y in years) {
+  for (season in seasons) {
+    
+    season_dir <- file.path(base_dir,
+                            paste0("nexrad/KLOT/stopover/processed/", y, "/", season))
+    
+    loop_files <- list.files(
+      season_dir,
+      pattern = "\\.tif$",
+      recursive = TRUE,
+      full.names = TRUE
+    )
+    
+    # skip empty seasons safely
+    if (length(loop_files) == 0) {
+      message("No files for ", y, " ", season)
+      next
+    }
+    
+    # ensure output directory exists
+    out_season_dir <- file.path(out_dir, season)
+    dir.create(out_season_dir, recursive = TRUE, showWarnings = FALSE)
+    
+    mask <- st_read(
+      file.path(base_dir,
+                paste0("nexrad/KLOT/clutter/masks/KLOT_100km_super_grid_clutter_", y, ".gpkg")),
+      quiet = TRUE
+    )
+    
+    mask_v <- vect(mask)
+    
+    gam_df <- data.frame(
+      filename = character(),
+      datetime = as.POSIXct(character(), tz="UTC"),
+      mean_eta = numeric(),
+      median_eta = numeric(),
+      max_pixels = numeric(),
+      pixels_not_rain = numeric(),
+      sunset = as.POSIXct(character(), tz="UTC"),
+      sunrise = as.POSIXct(character(), tz="UTC"),
+      hour_after_sunset = numeric()
+    )
+    
+    for (s in loop_files) {
+      
+      filename <- sub("\\.tif$", "", basename(s))
+      
+      scan <- rast(s)
+      scan_crop <- crop(scan, mask_v)
+      scan_crop <- mask(scan_crop, mask_v)
+      
+      clutter_r <- rasterize(mask_v, scan_crop, field="clutter")
+      pblock_r  <- rasterize(mask_v, scan_crop, field="pblock")
+      
+      scan_crop <- c(scan_crop, clutter_r, pblock_r)
+      names(scan_crop) <- c("eta", "rcf", "clutter", "pblock")
+      
+      eta_masked <- scan_crop[["eta"]]
+      eta_masked <- ifel(scan_crop[["clutter"]] == 1, NA, eta_masked)
+      
+      scan_crop <- c(scan_crop, eta_masked)
+      names(scan_crop) <- c("eta", "rcf", "clutter", "pblock", "eta_masked")
+      
+      datetime <- as.POSIXct(
+        paste0(substr(filename, 5, 12), substr(filename, 14, 19)),
+        format = "%Y%m%d%H%M%S",
+        tz = "UTC"
+      )
+      
+      date <- as.Date(datetime)
+      
+      site <- substr(filename, 2, 4)
+      radar_loc <- subset(radar_meta, SITE == site)
+      
+      lat <- radar_loc$LATITUDE_N
+      lon <- radar_loc$LONGITUDE_W
+      
+      sunset_time  <- sunset(date - 1, lon, lat, tz="UTC", force_tz=TRUE)
+      sunrise_time <- sunrise(date, lon, lat, tz="UTC", force_tz=TRUE)
+      
+      hour_after_sunset <- as.numeric(difftime(datetime, sunset_time, units="hours"))
+      
+      df <- as.data.frame(scan_crop)
+      
+      max_pixels      <- length(df$eta)
+      pixels_not_rain <- sum(df$clutter != 1, na.rm=TRUE)
+      
+      mean_eta   <- mean(df$eta_masked, na.rm=TRUE)
+      median_eta <- median(df$eta_masked, na.rm=TRUE)
+      
+      row <- data.frame(
+        filename = filename,
+        datetime = datetime,
+        mean_eta = mean_eta,
+        median_eta = median_eta,
+        max_pixels = max_pixels,
+        pixels_not_rain = pixels_not_rain,
+        sunset = sunset_time,
+        sunrise = sunrise_time,
+        hour_after_sunset = hour_after_sunset
+      )
+      
+      gam_df <- rbind(gam_df, row)
+    }
+    
+    write.csv(
+      gam_df,
+      file.path(out_season_dir, paste0("gam_df_", y, ".csv")),
+      row.names = FALSE
+    )
+    
+    message("Finished ", y, " ", season)
+  }
 }
-
-write.csv(gam_df, paste0(out_dir, "/gam_df_", y,".csv"), row.names = FALSE)

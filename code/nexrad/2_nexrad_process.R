@@ -8,14 +8,39 @@ update_docker(mistnet=TRUE)
 mltplry=4
 
 # set up env
-base_dir <- "/Volumes/Expansion/stopover_uwi/data"
+base_dir <- "/Volumes/malort2/stopover_uwi/data"
 radar_meta <- read.csv(paste0(base_dir, "/nexrad_site_list_with_utm.csv"))
 nexrad_dir <- paste0(base_dir, "/nexrad")
+raw_folder <- file.path(nexrad_dir, "KLOT/stopover/raw/2023/spring")
+city_id <- 16264 # set this based on the GEOID20 field in tig_df
+
+############ set range and azimuth based on tiger bounds ###############
+# read in single pvol to format, convert to spatial scan
+pvol <- raw_folder %>%
+  list.files(full.names = TRUE) %>%
+  .[!str_detect(., "_MDM$")] %>%   
+  .[1] %>%                         
+  read_pvolfile()
+
+scan<-get_scan(pvol, 0.5)
+scan_sp<-scan_to_spatial(scan)
+
+# tig bound subset
+tig_bound <- vect("/Volumes/malort1/stopover_uwi/data/city_bounds/tl_2025_us_uac20.shp")
+tig_bound <- tig_bound[tig_bound$GEOID20 == 16264, ]
+city_range <- vect(scan_sp)[project(tig_bound, crs(scan_sp)), ]
+
+# set b
+tig_range_min <- min(city_range$range)
+tig_range_max <- max(city_range$range)
+tig_azim_min <- min(city_range$azim)
+tig_azim_max <- max(city_range$azim)
+#######################################################################
 
 # set parameters for forloop
 radar_sites <- c("KLOT")
-years       <- c(2023) 
-seasons     <- c("spring", "fall")
+years <- c(2019, 2020, 2021, 2022, 2023)
+seasons <- c("spring", "fall")
 
 # run forloop
 for (r in radar_sites) {
@@ -76,8 +101,12 @@ for (r in radar_sites) {
           
           example_vp <- calculate_vp(
             f,
-            mistnet = TRUE,
-            n_layer = 25
+            range_min = tig_range_min,
+            range_max = tig_range_max,
+            azim_min = tig_azim_min,
+            azim_max = tig_azim_max,
+            n_layer = 25,
+            mistnet = TRUE
           )
           
           my_corrected_ppi <- integrate_to_ppi(
@@ -116,6 +145,14 @@ for (r in radar_sites) {
             r_stack,
             filename = file.path(dir_processed, paste0(file_name, ".tif")),
             overwrite = TRUE
+          )
+          
+          graveyard_dir <- file.path(nexrad_dir, r, "stopover", "raw", "graveyard") # create gravyard for processed files, this is to keep track if script gets stopped for some reason
+          dir.create(graveyard_dir, recursive = TRUE, showWarnings = FALSE)
+          
+          file.rename(
+            from = f,
+            to   = file.path(graveyard_dir, file_name)
           )
           
           message("finished: ", file_name)

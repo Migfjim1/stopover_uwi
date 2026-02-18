@@ -1,111 +1,213 @@
 # run setup script to install necessary packages
 source("code/setup.R")
 
-# parallel processing
-plan(multisession, workers = parallel::detectCores() - 1)
+seasons <- c("spring", "fall")
 
-# set env
-base_dir <- "/Volumes/malort1/stopover_uwi/data/" # set base directory
-out_dir <- file.path(base_dir, "nexrad/KLOT/stopover/dfs") # set output dir
-y <- "2015" # set year (if doing year by year)
-city_id <-16264
-
-# blockage/clutter layers
-mask <- st_read(file.path(
-  base_dir,
-  paste0("nexrad/KLOT/clutter/masks/KLOT_100km_super_grid_clutter_", y, ".gpkg")
-))  
-
-# read in data
-radar_meta <- read.csv(file.path(base_dir, "nexrad_site_list_with_utm.csv")) # read in radar metadata
-tig_bound <- vect(file.path(base_dir, "city_bounds/tl_2025_us_uac20.shp"))
-tig_bound <- tig_bound[tig_bound$GEOID20 == city_id, ]
-tig_bound <- st_as_sf(tig_bound)
-tig_bound <- st_transform(tig_bound, st_crs(mask))
-tig_bound <- st_geometry(tig_bound)
-
-## create file list for loop
-loop_files <- list.files(
-  file.path(paste0(base_dir, "nexrad/KLOT/stopover/processed/", y)),
-  pattern = "\\.tif$",
-  recursive = TRUE,
-  full.names = TRUE
-)
-
-#clip mask to tig_bound
-mask <- st_intersection(mask, tig_bound)
-# make mask a vector
-mask_v <- vect(mask)
-
-# create empty df
-gam_df <- data.frame(
-  filename = character(),
-  datetime = as.POSIXct(character(), tz="UTC"),
-  mean_eta = numeric(),
-  median_eta = numeric(),
-  max_pixels = numeric(),
-  pixels_not_rain = numeric(),
-  sunset = as.POSIXct(character(), tz="UTC"),
-  sunrise = as.POSIXct(character(), tz="UTC"),
-  hour_after_sunset = numeric()
-)
-
-for (s in loop_files) {
-  # write filename
-  filename <- sub("\\.tif$", "", basename(s))
-  # read in scan raster
-  scan <- rast(s)
-  # crop and mask
-  scan_crop <- crop(scan, mask_v)
-  scan_crop <- mask(scan_crop, mask_v)
-  # rasterize polygon fields to raster grid
-  clutter_r <- rasterize(mask_v, scan_crop, field="clutter")
-  pblock_r  <- rasterize(mask_v, scan_crop, field="pblock")
-  # combine with the original scan stack
-  scan_crop <- c(scan_crop, clutter_r, pblock_r)
-  names(scan_crop) <- c("eta", "rcf", "clutter", "pblock")
-  # create eta_masked layer
-  eta_masked <- scan_crop[["eta"]]              # start with eta
-  eta_masked <- ifel(scan_crop[["clutter"]] == 1, NA, eta_masked)
-  # combine all layers
-  scan_crop <- c(scan_crop, eta_masked)
-  names(scan_crop) <- c("eta", "rcf", "clutter", "pblock", "eta_masked")
+for (season in seasons)
+{
   
-  # create datetime and sep into date and time
-  datetime <- as.POSIXct(substr(filename, 5, 12) |> paste0(substr(filename, 14, 19)), format = "%Y%m%d%H%M%S", tz = "UTC")
-  date <- as.Date(datetime)
-  time <- format(datetime, format = "%H:%M:%S")
-  # calculate sunset and sunrise for site
-  site <- substr(filename,2,4)
-  radar_loc <- subset(radar_meta,SITE==site)
-  lat <- radar_loc$LATITUDE_N
-  lon <- radar_loc$LONGITUDE_W
-  sunset_time <- sunset(date-1, lon, lat, tz = "UTC", force_tz = TRUE) # local sunset time in UTC
-  sunrise_time <- sunrise(date, lon, lat, tz = "UTC", force_tz = TRUE) # local sunset time in UTC
-  hour_after_sunset <- as.numeric(difftime(datetime,sunset_time, units = "hours"))
-  # convert to df
-  df <- as.data.frame(scan_crop)
-  # count pixels removed
-  max_pixels <- length(df$eta)
-  pixels_not_rain <- sum(df$clutter != 1, na.rm=TRUE)
-  # get mean/median eta values
-  mean_eta <- mean(df$eta_masked, na.rm = TRUE) 
-  median_eta <- median(df$eta_masked, na.rm = TRUE)
-  # create one-row df
-  row <- data.frame(
-    filename = filename,
-    datetime = datetime,
-    mean_eta = mean_eta,
-    median_eta = median_eta,
-    max_pixels = max_pixels,
-    pixels_not_rain = pixels_not_rain,
-    sunset = sunset_time,
-    sunrise = sunrise_time,
-    hour_after_sunset = hour_after_sunset
+  gam_df_fold <- file.path(
+    "/Volumes/malort1/stopover_uwi/data/nexrad/KLOT/stopover/dfs",
+    paste0(season)
   )
   
-  # add row to full dataset
-  gam_df <- rbind(gam_df, row)
-}
+  files <- list.files(
+    gam_df_fold,
+    pattern = "^gam_df_.*\\.csv$",
+    full.names = TRUE
+  )
+  
+  gam_df <- map_dfr(files, function(f) {
+    read.csv(f) %>%
+      mutate(year = as.integer(str_extract(f, "[0-9]{4}")))
+  })
+  
+  gam_df <- gam_df %>%
+    mutate(
+      sunset   = ymd_hms(sunset, tz = "UTC"),
+      sunrise  = ymd_hms(sunrise, tz = "UTC"),
+      datetime = ymd_hms(datetime, tz = "UTC")
+    )
+  
+  gam_df <- gam_df %>%
+    group_by(sunset, sunrise) %>%
+    mutate(samplingperiod = factor(cur_group_id())) %>%
+    ungroup()
+  
+  # write function that fits gam and finds peak increase
+  find_peak_increase <- function(df, k = 10, n_grid = 400) {
+    
+    if (nrow(df) < 6 || length(unique(df$hour_after_sunset)) < 3) {
+      return(tibble(
+        samplingperiod = unique(df$samplingperiod),
+        n_obs = nrow(df),
+        peak_hour = NA_real_,
+        peak_slope = NA_real_,
+        gam_model = list(NULL),
+        grid = list(NULL),
+        preds = list(NULL)
+      ))
+    }
+    
+    mod <- try(
+      mgcv::gam(mean_eta ~ s(hour_after_sunset, k = k),
+                data = df, method = "REML"),
+      silent = TRUE
+    )
+    
+    if (inherits(mod, "try-error")) {
+      return(tibble(
+        samplingperiod = unique(df$samplingperiod),
+        n_obs = nrow(df),
+        peak_hour = NA_real_,
+        peak_slope = NA_real_,
+        gam_model = list(NULL),
+        grid = list(NULL),
+        preds = list(NULL)
+      ))
+    }
+    
+    hmin <- min(df$hour_after_sunset, na.rm = TRUE)
+    hmax <- max(df$hour_after_sunset, na.rm = TRUE)
+    
+    grid <- seq(hmin, hmax, length.out = n_grid)
+    newd <- tibble(hour_after_sunset = grid)
+    
+    preds <- predict(mod, newdata = newd, type = "response")
+    
+    deriv <- diff(preds) / diff(grid)
+    
+    if (all(is.na(deriv))) {
+      peak_idx <- NA_integer_
+    } else {
+      peak_idx <- which.max(deriv)
+    }
+    
+    peak_hour  <- if (!is.na(peak_idx)) grid[peak_idx] else NA_real_
+    peak_slope <- if (!is.na(peak_idx)) deriv[peak_idx] else NA_real_
+    
+    tibble(
+      samplingperiod = unique(df$samplingperiod),
+      n_obs = nrow(df),
+      peak_hour = peak_hour,
+      peak_slope = peak_slope,
+      gam_model = list(mod),
+      grid = list(grid),
+      preds = list(preds)
+    )
+  }
+  
+  peak_results <- gam_df %>%
+    mutate(samplingperiod = as.factor(as.character(samplingperiod))) %>%
+    group_by(samplingperiod) %>%
+    group_split() %>%
+    map_dfr(~ find_peak_increase(.x, k = 10, n_grid = 400))
 
-write.csv(gam_df, paste0(out_dir, "/gam_df_", y,".csv"), row.names = FALSE)
+  # plot data + save peak df
+  out_folder <- file.path(
+    "/Volumes/malort1/stopover_uwi/data/nexrad/KLOT/stopover/plots",
+    paste0(season)
+  )
+  
+  dir.create(out_folder, showWarnings = FALSE)
+  
+  for(i in seq_len(nrow(peak_results))) {
+    
+    gam_model <- peak_results$gam_model[[i]]
+    if(is.null(gam_model)) next
+    
+    sp <- peak_results$samplingperiod[i]
+    
+    df_sp <- gam_df %>% filter(samplingperiod == sp)
+    
+    grid  <- peak_results$grid[[i]]
+    preds <- peak_results$preds[[i]]
+    
+    peak_hour  <- peak_results$peak_hour[i]
+    peak_slope <- peak_results$peak_slope[i]
+    
+    # identical positive-slope rule
+    deriv <- diff(preds) / diff(grid)
+    
+    if(all(deriv <= 0, na.rm = TRUE)) {
+      draw_lines <- FALSE
+    } else {
+      draw_lines <- TRUE
+    }
+    
+    pred_df <- data.frame(hour_after_sunset = grid, mean_eta = preds)
+    
+    p <- ggplot(df_sp, aes(x = hour_after_sunset, y = mean_eta)) +
+      geom_point(alpha = 0.5) +
+      geom_line(data = pred_df,
+                aes(x = hour_after_sunset, y = mean_eta),
+                color = "blue", linewidth = 1)
+    
+    if(draw_lines && !is.na(peak_hour)) {
+      p <- p +
+        geom_vline(xintercept = peak_hour,
+                   linetype = "dashed", color = "red") +
+        geom_hline(
+          yintercept = predict(gam_model,
+                               newdata = data.frame(hour_after_sunset = peak_hour)),
+          linetype = "dashed", color = "red"
+        )
+    }
+    
+    title_text <- if(draw_lines && !is.na(peak_hour)) {
+      paste0("samplingperiod ", sp,
+             " | peak slope = ", round(peak_slope, 2))
+    } else {
+      paste0("samplingperiod ", sp,
+             " | no positive peak slope")
+    }
+    
+    p <- p +
+      labs(title = title_text,
+           x = "hours after sunset",
+           y = "mean_eta") +
+      theme_minimal()
+    
+    ggsave(
+      filename = file.path(out_folder, paste0("samplingperiod_", sp, ".png")),
+      plot = p, width = 6, height = 4, dpi = 300
+    )
+  }
+
+  # peak_df (COMPLETELY UNCHANGED)
+  gam_df_peak <- gam_df %>%
+    left_join(
+      peak_results %>%
+        dplyr::select(samplingperiod, peak_hour) %>%
+        rename(gam_hour_after_sunset = peak_hour),
+      by = "samplingperiod"
+    )
+  
+  peak_df <- gam_df_peak %>%
+    group_by(samplingperiod) %>%
+    group_modify(~ {
+      df <- .
+      if (all(is.na(df$gam_hour_after_sunset))) {
+        tibble(
+          samplingperiod = df$samplingperiod[1],
+          gam_hour_after_sunset = NA_real_,
+          hour_after_sunset = NA_real_,
+          datetime = as.POSIXct(NA)
+        )
+      } else {
+        df %>% slice_min(abs(hour_after_sunset - gam_hour_after_sunset), n = 1)
+      }
+    }) %>%
+    ungroup()
+  
+  peak_dir <- paste0(gam_df_fold, "/peak")
+  
+  if (!dir.exists(peak_dir)) {
+    dir.create(peak_dir, recursive = TRUE)
+  }
+  
+  write.csv(
+    peak_df,
+    paste0(gam_df_fold,"/peak/peak_df_",paste0(season), ".csv")
+  )
+}
