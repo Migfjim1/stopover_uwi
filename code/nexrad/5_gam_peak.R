@@ -1,5 +1,3 @@
-library(randomForest)
-
 # run setup script to install necessary packages
 source("code/setup.R")
 
@@ -13,7 +11,7 @@ for (season in seasons)
 {
   
   gam_df_fold <- file.path(
-    "/Volumes/malort1/stopover_uwi/data/nexrad/KLOT/stopover/dfs",
+    "data/dfs",
     paste0(season)
   )
   
