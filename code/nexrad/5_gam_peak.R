@@ -1,5 +1,11 @@
+library(randomForest)
+
 # run setup script to install necessary packages
 source("code/setup.R")
+
+rf_model <- readRDS(
+  "./data/rf_gam_classifier_good_vs_inspect.rds"
+)
 
 seasons <- c("spring", "fall")
 
@@ -101,7 +107,182 @@ for (season in seasons)
     mutate(samplingperiod = as.factor(as.character(samplingperiod))) %>%
     group_by(samplingperiod) %>%
     group_split() %>%
-    map_dfr(~ find_peak_increase(.x, k = 10, n_grid = 400))
+    map_dfr(~ find_peak_increase(.x, k = 10, n_grid = 500))
+
+# function to calculate features for each GAM.
+  
+  calculate_gam_features <- function(my_gams, class = NULL) {
+    
+    gam_features <- vector("list", length(my_gams))
+    
+    for (i in seq_along(my_gams)) {
+      
+      tmp <- my_gams[[i]]
+      x <- unlist(tmp$grid)
+      y_raw <- unlist(tmp$preds)
+      n <- length(y_raw)
+      
+      # scaled version for shape-only metrics
+      y_scaled <- (y_raw - min(y_raw)) / (max(y_raw) - min(y_raw) + 1e-8)
+      
+      start_idx <- 1:max(1, floor(n * 0.05))
+      end_idx   <- max(1, ceiling(n * 0.95)):n
+      
+      ####################################################
+      # ---- GAM FEATURES -------------------------------
+      ####################################################
+      
+      # if this is around 1 then it means we have a 
+      #  pretty straight line
+      gam_edf <- summary(tmp$gam_model[[1]])$s.table[,"edf"]
+      
+      gam_dev_expl <- summary(tmp$gam_model[[1]])$dev.expl
+      
+      
+      ####################################################
+      # ---- AMPLITUDE FEATURES (raw y) -----------------
+      ####################################################
+      
+      amp_range_of_y  <- max(y_raw) - min(y_raw)
+      amp_auc         <- sum(y_raw)
+      amp_start_to_peak <- max(y_raw) - y_raw[1]
+      amp_start_to_end  <- y_raw[1] - y_raw[n]
+      
+      amp_peak_magnitude <- (max(y_raw) - mean(y_raw)) / (sd(y_raw) + 1e-8)
+      # coefficient of variation
+      cv_y <- sd(y_raw) / mean(abs(y_raw))
+      range_to_noise <- (max(y_raw) - min(y_raw)) / sd(diff(y_raw))
+      peak_sharpness <- max(diff(y_raw)) - min(diff(y_raw))
+      p <- abs(y_raw) / sum(abs(y_raw))
+      entropy <- -sum(p * log(p + 1e-10))
+      
+      noise_sd <- sd(diff(y_raw))
+      peak_prominence <- (max(y_raw) - median(y_raw)) / (noise_sd + 1e-8)
+      smoothness_ratio <- var(y_raw) / (var(diff(y_raw)) + 1e-8)
+      slope <- diff(y_raw)
+      sign_changes <- sum(diff(sign(slope)) != 0)
+      sign_change_ratio <- sign_changes / length(slope)
+      background <- median(y_raw)
+      peak_vs_background <- (max(y_raw) - background) / (sd(y_raw) + 1e-8)
+      peak_region <- y_raw > (0.75 * max(y_raw))
+      mass_near_peak <- sum(y_raw[peak_region]) / (sum(y_raw) + 1e-8)
+      peak_idx <- which.max(y_raw)
+      left <- max(1, peak_idx - floor(0.1 * n))
+      right <- min(n, peak_idx + floor(0.1 * n))
+      
+      local_mass <- sum(y_raw[left:right])
+      global_mass <- sum(y_raw)
+      
+      peak_localization <- local_mass / (global_mass + 1e-8)
+      ####################################################
+      # ---- SHAPE FEATURES (scaled y) ------------------
+      ####################################################
+      
+      shape_start_slope   <- mean(diff(y_scaled[start_idx]))
+      shape_end_slope     <- mean(diff(y_scaled[end_idx]))
+      shape_overall_slope <- mean(diff(y_scaled))
+      
+      shape_curve_strength <- mean(abs(diff(diff(y_scaled))))
+      shape_slope_variance <- var(diff(y_scaled))
+      
+      # peak detection on scaled curve
+      
+      is_peak <- diff(sign(diff(y_scaled))) == -2
+      peak_vals <- y_scaled[which(is_peak) + 1]
+      n_strong_peaks <- sum(peak_vals > (mean(y_scaled) + 1 * sd(y_scaled)))
+      n_peaks <- length(peak_vals)
+      
+      
+      if(n_peaks > 0){
+        shape_max_peak_to_all_ratio <- max(peak_vals) / sum(peak_vals)
+      } else {
+        shape_max_peak_to_all_ratio <- 0
+      }
+      
+      
+      if(n_peaks > 1){
+        sorted_peaks <- sort(peak_vals, decreasing = TRUE)
+        peak_dominance <- (sorted_peaks[1] - sorted_peaks[2]) / (sorted_peaks[1] + 1e-8)
+      } else {
+        peak_dominance <- 1
+      }
+      
+      max_peak_loc <- which.max(y_scaled)
+      relative_peak_position <- x[max_peak_loc] / max(x)
+      
+      shape_peak_width <- sum(y_scaled > 0.5)
+      
+      ####################################################
+      # ---- Combine ------------------------------------
+      ####################################################
+      
+      gam_features[[i]] <- data.frame(
+        
+        # amplitude
+        amp_range_of_y,
+        amp_auc,
+        amp_start_to_peak,
+        amp_start_to_end,
+        amp_peak_magnitude,
+        entropy,
+        cv_y,
+        range_to_noise,
+        peak_sharpness,
+        peak_prominence,
+        smoothness_ratio,
+        sign_change_ratio,
+        peak_vs_background,
+        mass_near_peak,
+        peak_localization,
+        # shape
+        shape_start_slope,
+        shape_end_slope,
+        shape_overall_slope,
+        shape_curve_strength,
+        shape_slope_variance,
+        shape_max_peak_to_all_ratio,
+        shape_peak_ratio_1_2,
+        shape_peak_width,
+        n_peaks,
+        relative_peak_position,
+        gam_edf,
+        gam_dev_expl,
+        n_strong_peaks
+      )
+      
+      if(!is.null(class)){
+        gam_features[[i]]$class <- class[i]
+      }
+    }
+    
+    dplyr::bind_rows(gam_features)
+  }
+
+  peak_results_list <- split(
+    peak_results,
+    factor(peak_results$samplingperiod)
+  )
+  
+  gam_features <- calculate_gam_features(
+    peak_results_list
+  )
+  
+  # get the predicted probs
+  rf_preds <- predict(
+    rf_model,
+    newdata = gam_features,
+    type = "prob"
+  )
+  # the threshold that we found
+  #  maximizes TP and TN
+  my_threshold <- 0.40
+  pred_class_thresh <- ifelse(
+    pred_probs[,"good"] >= my_threshold,
+    "good",
+    "inspect"
+  )
+  # add the class onto here
+  peak_results$class <- pred_class_thresh
 
   # plot data + save peak df
   out_folder <- file.path(
