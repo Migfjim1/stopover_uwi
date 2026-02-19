@@ -18,7 +18,8 @@ gam_classes <- sapply(
     unique(x$curve_cat)
   }
 )
-gam_classes <- factor(gam_classes)
+
+
 
 # I modifi
 find_peak_increase <- function(df, k = 10, n_grid = 500) {
@@ -106,6 +107,13 @@ if(any(to_go)){
   my_gams <- my_gams[!to_go]
   gam_classes <- gam_classes[!to_go]
 }
+
+# generate some new gam classes to do this in two steps
+step_1_classes <- dplyr::case_when(
+  gam_classes %in% c("no_peak", "missed_peak") ~ "inspect",
+  gam_classes == "good" ~ "good"
+)
+step_1_classes <- factor(step_1_classes)
 
 # classify metrics about each gam to generate our dataset
 
@@ -261,7 +269,25 @@ calculate_gam_features <- function(my_gams, class = NULL) {
     peak_sharpness <- max(diff(y_raw)) - min(diff(y_raw))
     p <- abs(y_raw) / sum(abs(y_raw))
     entropy <- -sum(p * log(p + 1e-10))
-
+    
+    noise_sd <- sd(diff(y_raw))
+    peak_prominence <- (max(y_raw) - median(y_raw)) / (noise_sd + 1e-8)
+    smoothness_ratio <- var(y_raw) / (var(diff(y_raw)) + 1e-8)
+    slope <- diff(y_raw)
+    sign_changes <- sum(diff(sign(slope)) != 0)
+    sign_change_ratio <- sign_changes / length(slope)
+    background <- median(y_raw)
+    peak_vs_background <- (max(y_raw) - background) / (sd(y_raw) + 1e-8)
+    peak_region <- y_raw > (0.75 * max(y_raw))
+    mass_near_peak <- sum(y_raw[peak_region]) / (sum(y_raw) + 1e-8)
+    peak_idx <- which.max(y_raw)
+    left <- max(1, peak_idx - floor(0.1 * n))
+    right <- min(n, peak_idx + floor(0.1 * n))
+    
+    local_mass <- sum(y_raw[left:right])
+    global_mass <- sum(y_raw)
+    
+    peak_localization <- local_mass / (global_mass + 1e-8)
     ####################################################
     # ---- SHAPE FEATURES (scaled y) ------------------
     ####################################################
@@ -287,11 +313,12 @@ calculate_gam_features <- function(my_gams, class = NULL) {
       shape_max_peak_to_all_ratio <- 0
     }
     
+
     if(n_peaks > 1){
       sorted_peaks <- sort(peak_vals, decreasing = TRUE)
-      shape_peak_ratio_1_2 <- sorted_peaks[1] / sorted_peaks[2]
+      peak_dominance <- (sorted_peaks[1] - sorted_peaks[2]) / (sorted_peaks[1] + 1e-8)
     } else {
-      shape_peak_ratio_1_2 <- 0
+      peak_dominance <- 1
     }
     
     max_peak_loc <- which.max(y_scaled)
@@ -315,8 +342,12 @@ calculate_gam_features <- function(my_gams, class = NULL) {
       cv_y,
       range_to_noise,
       peak_sharpness,
-      
-      
+      peak_prominence,
+      smoothness_ratio,
+      sign_change_ratio,
+      peak_vs_background,
+      mass_near_peak,
+      peak_localization,
       # shape
       shape_start_slope,
       shape_end_slope,
@@ -324,7 +355,6 @@ calculate_gam_features <- function(my_gams, class = NULL) {
       shape_curve_strength,
       shape_slope_variance,
       shape_max_peak_to_all_ratio,
-      shape_peak_ratio_1_2,
       shape_peak_width,
       n_peaks,
       relative_peak_position,
@@ -343,7 +373,7 @@ calculate_gam_features <- function(my_gams, class = NULL) {
 
 gam_features <- calculate_gam_features(
   my_gams = my_gams,
-  class = gam_classes
+  class = step_1_classes
 )
 gam_features$class <- factor(gam_features$class)
 
@@ -357,6 +387,54 @@ rf_model
 
 # look at importance here
 hm <-importance(rf_model)
+hm
 
+# figure out the threshold to use
+pred_probs <- predict(
+  rf_model,
+  newdata = gam_features,
+  type = "prob"
+)
+
+thresholds <- seq(0.1, 0.9, by = 0.01)
+results <- data.frame(
+  threshold = thresholds,
+  TP = NA,
+  TN = NA,
+  FP = NA,
+  FN = NA,
+  sensitivity = NA,
+  specificity = NA,
+  accuracy = NA
+)
+
+
+for (i in 1:length(thresholds)) {
+  t <- thresholds[i]
+  
+  pred_class <- ifelse(pred_probs[,"good"] >= t, "good", "inspect")
+  
+  cm <- table(pred_class, step_1_classes) # or your recoded binary class
+  TP <- cm["good","good"]
+  TN <- cm["inspect","inspect"]
+  FP <- cm["good","inspect"]
+  FN <- cm["inspect","good"]
+  
+  results$TP[i] <- TP
+  results$TN[i] <- TN
+  results$FP[i] <- FP
+  results$FN[i] <- FN
+  results$sensitivity[i] <- TP / (TP + FN)
+  results$specificity[i] <- TN / (TN + FP)
+  results$accuracy[i] <- (TP + TN) / sum(cm)
+}
 # and the scores for each class per model
-rf_model$votes
+threshold <- 0.40  # your chosen threshold
+pred_class <- ifelse(pred_probs[,"good"] >= threshold, "good", "inspect")
+conf_matrix <- table(Predicted = pred_class, Actual = step_1_classes)
+conf_matrix
+
+saveRDS(
+  rf_model,
+  "./data/rf_gam_classifier_good_vs_inspect.rds"
+)
