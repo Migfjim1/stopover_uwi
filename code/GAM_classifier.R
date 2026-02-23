@@ -287,13 +287,6 @@ calculate_gam_features <- function(my_gams, class = NULL) {
       shape_max_peak_to_all_ratio <- 0
     }
     
-    if(n_peaks > 1){
-      sorted_peaks <- sort(peak_vals, decreasing = TRUE)
-      shape_peak_ratio_1_2 <- sorted_peaks[1] / sorted_peaks[2]
-    } else {
-      shape_peak_ratio_1_2 <- 0
-    }
-    
     max_peak_loc <- which.max(y_scaled)
     relative_peak_position <- x[max_peak_loc] / max(x)
     
@@ -324,7 +317,6 @@ calculate_gam_features <- function(my_gams, class = NULL) {
       shape_curve_strength,
       shape_slope_variance,
       shape_max_peak_to_all_ratio,
-      shape_peak_ratio_1_2,
       shape_peak_width,
       n_peaks,
       relative_peak_position,

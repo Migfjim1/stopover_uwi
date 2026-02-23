@@ -239,7 +239,6 @@ for (season in seasons)
         shape_curve_strength,
         shape_slope_variance,
         shape_max_peak_to_all_ratio,
-        shape_peak_ratio_1_2,
         shape_peak_width,
         n_peaks,
         relative_peak_position,
@@ -261,9 +260,19 @@ for (season in seasons)
     factor(peak_results$samplingperiod)
   )
   
+  # MJ: code adapted from Mason to remove null rows/models
+  to_go <- sapply(
+    peak_results_list,
+    function(x) is.null(x$gam_model[[1]])
+  )
+  
+  peak_results_list <- peak_results_list[!to_go]
+  
   gam_features <- calculate_gam_features(
     peak_results_list
   )
+  
+  gam_features$samplingperiod <- names(peak_results_list) # MJ added step to bind sampling period to gam_features, helps with join later
   
   # get the predicted probs
   rf_preds <- predict(
@@ -274,14 +283,61 @@ for (season in seasons)
   # the threshold that we found
   #  maximizes TP and TN
   my_threshold <- 0.40
-  pred_class_thresh <- ifelse(
-    pred_probs[,"good"] >= my_threshold,
-    "good",
-    "inspect"
-  )
-  # add the class onto here
-  peak_results$class <- pred_class_thresh
+  pred_df <- gam_features %>%
+    mutate(
+      curve = ifelse(rf_preds[, "good"] >= my_threshold,
+                     "good",
+                     "inspect")
+    ) %>%
+    dplyr::select(samplingperiod, curve)
+  
+  pred_df$samplingperiod<-as.factor(pred_df$samplingperiod)
+  
+  # add the class onto here 
+  # MJ: instead of adding here, I think I can just join via samplingperiod where I join to peak_df below, before writing
+  # peak_results$class <- pred_class_thresh
 
+  # peak_df
+  gam_df_peak <- gam_df %>%
+    left_join(
+      peak_results %>%
+        dplyr::select(samplingperiod, peak_hour) %>%
+        rename(gam_hour_after_sunset = peak_hour),
+      by = "samplingperiod"
+    )
+  
+  peak_df <- gam_df_peak %>%
+    group_by(samplingperiod) %>%
+    group_modify(~ {
+      df <- .
+      if (all(is.na(df$gam_hour_after_sunset))) {
+        tibble(
+          samplingperiod = df$samplingperiod[1],
+          gam_hour_after_sunset = NA_real_,
+          hour_after_sunset = NA_real_,
+          datetime = as.POSIXct(NA)
+        )
+      } else {
+        df %>% slice_min(abs(hour_after_sunset - gam_hour_after_sunset), n = 1)
+      }
+    }) %>%
+    ungroup()
+  
+  peak_df <- peak_df %>%
+    left_join(pred_df, by = "samplingperiod")
+  
+  peak_dir <- paste0(gam_df_fold, "/peak")
+  
+  if (!dir.exists(peak_dir)) {
+    dir.create(peak_dir, recursive = TRUE)
+  }
+  
+  write.csv(
+    peak_df,
+    paste0(gam_df_fold,"/peak/peak_df_",paste0(season), ".csv")
+  )
+  
+  # CREATE PLOTS FOR VISUALIZING NIGHTLY PEAKS
   # plot data + save peak df
   out_folder <- file.path(
     "/Volumes/malort1/stopover_uwi/data/nexrad/KLOT/stopover/plots",
@@ -352,41 +408,4 @@ for (season in seasons)
       plot = p, width = 6, height = 4, dpi = 300
     )
   }
-
-  # peak_df (COMPLETELY UNCHANGED)
-  gam_df_peak <- gam_df %>%
-    left_join(
-      peak_results %>%
-        dplyr::select(samplingperiod, peak_hour) %>%
-        rename(gam_hour_after_sunset = peak_hour),
-      by = "samplingperiod"
-    )
-  
-  peak_df <- gam_df_peak %>%
-    group_by(samplingperiod) %>%
-    group_modify(~ {
-      df <- .
-      if (all(is.na(df$gam_hour_after_sunset))) {
-        tibble(
-          samplingperiod = df$samplingperiod[1],
-          gam_hour_after_sunset = NA_real_,
-          hour_after_sunset = NA_real_,
-          datetime = as.POSIXct(NA)
-        )
-      } else {
-        df %>% slice_min(abs(hour_after_sunset - gam_hour_after_sunset), n = 1)
-      }
-    }) %>%
-    ungroup()
-  
-  peak_dir <- paste0(gam_df_fold, "/peak")
-  
-  if (!dir.exists(peak_dir)) {
-    dir.create(peak_dir, recursive = TRUE)
-  }
-  
-  write.csv(
-    peak_df,
-    paste0(gam_df_fold,"/peak/peak_df_",paste0(season), ".csv")
-  )
 }
