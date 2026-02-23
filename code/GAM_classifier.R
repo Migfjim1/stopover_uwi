@@ -18,7 +18,6 @@ gam_classes <- sapply(
     unique(x$curve_cat)
   }
 )
-gam_classes <- factor(gam_classes)
 
 # I modifi
 find_peak_increase <- function(df, k = 10, n_grid = 500) {
@@ -261,7 +260,6 @@ calculate_gam_features <- function(my_gams, class = NULL) {
     peak_sharpness <- max(diff(y_raw)) - min(diff(y_raw))
     p <- abs(y_raw) / sum(abs(y_raw))
     entropy <- -sum(p * log(p + 1e-10))
-
     ####################################################
     # ---- SHAPE FEATURES (scaled y) ------------------
     ####################################################
@@ -308,8 +306,6 @@ calculate_gam_features <- function(my_gams, class = NULL) {
       cv_y,
       range_to_noise,
       peak_sharpness,
-      
-      
       # shape
       shape_start_slope,
       shape_end_slope,
@@ -335,7 +331,6 @@ calculate_gam_features <- function(my_gams, class = NULL) {
 
 gam_features <- calculate_gam_features(
   my_gams = my_gams,
-  class = gam_classes
 )
 gam_features$class <- factor(gam_features$class)
 
@@ -351,4 +346,3 @@ rf_model
 hm <-importance(rf_model)
 
 # and the scores for each class per model
-rf_model$votes
