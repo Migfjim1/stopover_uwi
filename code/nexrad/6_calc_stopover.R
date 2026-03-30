@@ -5,9 +5,9 @@ source("code/setup.R")
 seasons <- c("spring", "fall")
 
 # one time env sets
-base_dir <- "/Volumes/malort1/stopover_uwi/data/nexrad/KLOT/stopover/processed" # base dir
-mask <- st_read("/Volumes/malort1/stopover_uwi/data/nexrad/KLOT/clutter/masks/KLOT_100km_super_grid_clutter_multiyear.gpkg") # clutter/blockage mask
-tig_bound <- vect("/Volumes/malort1/stopover_uwi/data/city_bounds/tl_2025_us_uac20.shp") # tiger boundaries
+base_dir <- "/Volumes/malort2/stopover_uwi/data/nexrad/KLOT/stopover/processed" # base dir
+mask <- st_read("/Volumes/malort2/stopover_uwi/data/nexrad/KLOT/clutter/masks/KLOT_100km_super_grid_clutter_quantiles.gpkg") # clutter/blockage mask
+tig_bound <- vect("/Volumes/malort2/stopover_uwi/data/city_bounds/tl_2025_us_uac20.shp") # tiger boundaries
 
 # clip mask to tiger boundary
 city_id <- 16264
@@ -33,14 +33,14 @@ for (season in seasons) {
   # read in peak df
   peak_df <- read.csv(
     file.path(
-      "/Volumes/malort1/stopover_uwi/data/nexrad/KLOT/stopover/dfs",
+      "/Volumes/malort2/stopover_uwi/data/nexrad/KLOT/stopover/dfs",
       season,
       "peak",
       paste0("peak_df_", season, ".csv")
     )
   )
   
-  peak_files <- peak_df$filename
+  peak_files <- peak_df$filename[peak_df$curve == "good"]
   
   ras_list <- list()
   idx <- 1
@@ -57,7 +57,7 @@ for (season in seasons) {
     
     # build the path
     tif_path <- file.path(
-      "/Volumes/malort1/stopover_uwi/data/nexrad/KLOT/stopover/processed",
+      "/Volumes/malort2/stopover_uwi/data/nexrad/KLOT/stopover/processed",
       yr,
       season,
       paste0(f, ".tif")
@@ -104,7 +104,7 @@ for (season in seasons) {
   writeRaster(
     eta_chi2,
     file.path(
-      "/Volumes/malort1/stopover_uwi/data/nexrad/KLOT/stopover/averaged",
+      "/Volumes/malort2/stopover_uwi/data/nexrad/KLOT/stopover/averaged",
       paste0("stopover_cook_", season, ".tif")
     ),
     overwrite = TRUE

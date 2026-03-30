@@ -3,6 +3,9 @@ source("code/setup.R")
 
 # update docker
 update_docker(mistnet=TRUE)
+# set num of cores - and set plan to work in parallel 
+n_workers <- parallel::detectCores() - 20
+plan(multisession, workers = n_workers)
 
 #this is the raster that it extracts to
 mltplry=4
@@ -11,31 +14,8 @@ mltplry=4
 base_dir <- "/Volumes/malort2/stopover_uwi/data"
 radar_meta <- read.csv(paste0(base_dir, "/nexrad_site_list_with_utm.csv"))
 nexrad_dir <- paste0(base_dir, "/nexrad")
-raw_folder <- file.path(nexrad_dir, "KLOT/stopover/raw/2023/spring")
+raw_folder <- file.path(nexrad_dir, "KLOT/stopover/raw/2023/spring") # need to edit this to be more general
 city_id <- 16264 # set this based on the GEOID20 field in tig_df
-
-############ set range and azimuth based on tiger bounds ###############
-# read in single pvol to format, convert to spatial scan
-pvol <- raw_folder %>%
-  list.files(full.names = TRUE) %>%
-  .[!str_detect(., "_MDM$")] %>%   
-  .[1] %>%                         
-  read_pvolfile()
-
-scan<-get_scan(pvol, 0.5)
-scan_sp<-scan_to_spatial(scan)
-
-# tig bound subset
-tig_bound <- vect("/Volumes/malort1/stopover_uwi/data/city_bounds/tl_2025_us_uac20.shp")
-tig_bound <- tig_bound[tig_bound$GEOID20 == 16264, ]
-city_range <- vect(scan_sp)[project(tig_bound, crs(scan_sp)), ]
-
-# set b
-tig_range_min <- min(city_range$range)
-tig_range_max <- max(city_range$range)
-tig_azim_min <- min(city_range$azim)
-tig_azim_max <- max(city_range$azim)
-#######################################################################
 
 # set parameters for forloop
 radar_sites <- c("KLOT")
@@ -86,7 +66,7 @@ for (r in radar_sites) {
       radar_files <- list.files(dir_raw, full.names = TRUE)
       radar_files <- radar_files[!grepl("_MDM", radar_files)]
       
-      for (f in radar_files) {
+      future_walk(radar_files, function(f) {
         
         file_name <- basename(f)
         message("processing: ", r, " | ", yr, " | ", ssn, " | ", file_name)
@@ -101,10 +81,6 @@ for (r in radar_sites) {
           
           example_vp <- calculate_vp(
             f,
-            range_min = tig_range_min,
-            range_max = tig_range_max,
-            azim_min = tig_azim_min,
-            azim_max = tig_azim_max,
             n_layer = 25,
             mistnet = TRUE
           )
@@ -147,7 +123,12 @@ for (r in radar_sites) {
             overwrite = TRUE
           )
           
-          graveyard_dir <- file.path(nexrad_dir, r, "stopover", "raw", "graveyard") # create gravyard for processed files, this is to keep track if script gets stopped for some reason
+          # clean up large objects from memory after writing output
+          rm(mistnet_pvol, example_vp, my_corrected_ppi,
+             eta, rcf, r_eta, r_rcf, r_stack)
+          gc()
+          
+          graveyard_dir <- file.path(nexrad_dir, r, "stopover", "raw", "graveyard")
           dir.create(graveyard_dir, recursive = TRUE, showWarnings = FALSE)
           
           file.rename(
@@ -163,7 +144,7 @@ for (r in radar_sites) {
             " — error: ", e$message
           )
         })
-      }
+      }, .options = furrr_options(seed = TRUE))
     }
   }
 }

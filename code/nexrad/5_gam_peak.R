@@ -11,7 +11,7 @@ for (season in seasons)
 {
   
   gam_df_fold <- file.path(
-    "data/dfs",
+    "/Volumes/malort2/stopover_uwi/data/nexrad/KLOT/stopover/dfs",
     paste0(season)
   )
   
@@ -340,7 +340,7 @@ for (season in seasons)
   # CREATE PLOTS FOR VISUALIZING NIGHTLY PEAKS
   # plot data + save peak df
   out_folder <- file.path(
-    "/Volumes/malort1/stopover_uwi/data/nexrad/KLOT/stopover/plots",
+    "/Volumes/malort2/stopover_uwi/data/nexrad/KLOT/stopover/plots",
     paste0(season)
   )
   
