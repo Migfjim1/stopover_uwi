@@ -2,24 +2,24 @@
 source("code/setup.R")
 
 # set base directory
-base_dir   <- "data/nexrad"   
+base_dir   <- "/Volumes/malort2/stopover_uwi/data/nexrad"   
 
 # set list of radars
 radar_list     <- c("LOT")
 
 # set years for clutter mask est
-clut_years <- c(2018)
+clut_years <- c(2009)
 
 # NEXRAD site identifier (e.g. LOT = KLOT (aka Chicago radar))
 nexrad_n  <- read.csv("data/nexrad_site_list_with_utm.csv")%>% # Radar site metadata
   filter(AGENCY%in%c("FAA","NWS","AFWA"))           # filter to NEXRAD tri-agency radar only
 
-# Set number of workers for parallel execution (leave 1 core free)
-n_workers <- parallel::detectCores() - 1
-plan(multisession, workers = n_workers) # start the parallel multisession
-#plan(sequential)  # Explicitly stop using parallelism afterwards
+# set number of workers for parallel goo
+cores_free <- 15 # set cores free depending on what else I'm doing
+n_workers <- parallel::detectCores() - cores_free
+plan(multisession, workers = n_workers)
 
-############### DEM ############### 
+############ everything below is stuff taken from freda's script ############ 
 
 ##--- Function to Create NEXRAD Basegrid (19s) -------------
 make_nexrad_grid <- function(lon_origin, lat_origin, utm_zone,
@@ -175,7 +175,8 @@ for (r in radar_list) {
   
   # make directories
   clutter_dir <- paste0(base_dir, "/K", r, "/clutter/")        # folder for clutter summary files
-  clutter_raw <- paste0(clutter_dir, "raw/")                 # folder for raw downloaded radar files
+  clutter_raw <- paste0(clutter_dir, "test")                 # folder for raw downloaded radar files FOR TESTONG REMOVE LATER
+  #clutter_raw <- paste0(clutter_dir, "raw")                 # folder for raw downloaded radar files
   
   # --- Create output folders if they don't exist ---
   if (!dir.exists(clutter_dir)) dir.create(clutter_dir, recursive = TRUE)
@@ -212,14 +213,14 @@ dates <- as.Date(character()) # Initialize empty vector for dates
 # Loop through years and add winter periods
 for (y in clut_years) {
   # January 1 to February 15 (mid-winter)
-  jan_feb <- seq(as.Date(paste0(y, "-01-01")),
+  jan_feb <- seq(as.Date(paste0(y, "-01-02")),
                  as.Date(paste0(y, "-02-15")),
                  by = "day")
   dates <- c(dates, jan_feb)
     
   # December 1 to December 31 (early winter)
   dec <- seq(as.Date(paste0(y, "-12-01")),
-             as.Date(paste0(y, "-12-31")),
+             as.Date(paste0(y, "-12-30")),
              by = "day")
   dates <- c(dates, dec)
   }
@@ -337,7 +338,6 @@ clutter_counts <- all_scans %>%
     ntotal       = sum(!is.na(DBZH)),                           # scans with any valid return
     n30total     = sum(DBZH >= 30, na.rm = TRUE),               # scans with return >= 30 dBZ
     meaneta      = mean(dbz_to_eta(DBZH, 10.7), na.rm = TRUE),  # mean radar reflectivity (linear eta)
-    #meandbz     = mean(DBZH, na.rm = TRUE),                    # mean dBZ (geometric mean)
     .groups = "drop"
   ) %>%
   filter(!is.nan(meaneta)) %>%
@@ -369,31 +369,33 @@ clutter_sum <- clutter_counts %>%
   left_join(range_stats, by = "range") %>%
   mutate(zpropz = (propz - meanpropz) / sdpropz)
 
-summary(clutter_sum)
-
 #############################
 # CLASSIFY CLUTTER 
 #############################
 # --- Classify clutter using z-score and proportion thresholds ---
 clutter_sum <- clutter_sum %>%
   mutate(
-    clutter = ifelse(zpropz >= 2 |            # unusually high persistence
-                       zpropz <= -2 |           # unusually low (edge cases)
-                       pclutterz >= 0.03,       # > 3% strong returns
-                     1, 0)                    # mark as clutter (1) or not (0)
-  )
+    clutter = ifelse(zpropz >= quantile(clutter_sum$zpropz,0.99) | # unusually high detection rate (>= 99%)
+                       zpropz <= quantile(clutter_sum$zpropz,0.01) | # unusually low detection rate  (<= 1%)
+                       zpropz >= 2.25 |                          # unusually high detection rate
+                       zpropz <= -2.25 |                         # unusually low detection rate
+                       pclutterz >= 0.03 |                    # > 3% strong returns > 30dBZ
+                       meandbz >= 15 |                        # meandbz >= 15dBZ
+                       is.na(meandbz),                       # meandbz = NA (not sampled)
+                     1, 0))                             # mark as clutter (1) or not (0)
 
-# # --- Alternative: adjusting z-score thresholds ---
-# clutter_sum <- clutter_sum %>%
+clutter_sum$clutter[is.na(clutter_sum$clutter)] <- 0
+
+# clutter_sum_default <- clutter_sum %>%
 #   mutate(
-#     clutter = ifelse(zpropz >= quantile(clutter_sum$zpropz,0.975) |            # unusually high persistence
-#                      zpropz <= quantile(clutter_sum$zpropz,0.025),            # unusually low (edge cases)
-#                      #pclutterz >= 0.03,       # > 3% strong returns
+#     clutter = ifelse(zpropz >= 2 |            # unusually high persistence
+#                        zpropz <= -2 |           # unusually low (edge cases)
+#                        pclutterz >= 0.03,       # > 3% strong returns
 #                      1, 0)                    # mark as clutter (1) or not (0)
-#   )
-
-summary(clutter_sum)
-
+#     )
+# 
+# nrow(clutter_sum_default[clutter == 1])
+  
 #############################
 # JOIN & EXPORT GIS OUTPUTS
 #############################
@@ -412,4 +414,17 @@ base_clutter <- st_transform(base_clutter, crs = 4326) # converts from UTM -> lo
 
 # --- Export to GIS formats ---
 # Save shapefile with clutter classification
-st_write(base_clutter, paste0(base_dir,"/K", r,"/clutter/masks", "/K", r, "_100km_super_grid_clutter.gpkg"), delete_dsn = TRUE)  # overwrites cleanly
+# build output directory
+out_dir <- paste0(base_dir, "/K", r, "/clutter/masks")
+
+# create directories if they don't exist
+if (!dir.exists(out_dir)) {
+  dir.create(out_dir, recursive = TRUE)
+}
+
+# write gpkg
+st_write(
+  base_clutter,
+  paste0(out_dir, "/K", r, "_100km_super_grid_clutter_quantiles_2009.gpkg"),
+  delete_dsn = TRUE
+)
