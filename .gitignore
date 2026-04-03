@@ -54,6 +54,7 @@ rsconnect/
 # data and plots folders
 /data/ignore/*
 /plots/ignore/*
+
 /code/buildheight_crop.R
 /code/NEXRAD_exodus_calculation.R
 /code/nexradXwind_integrate.R
