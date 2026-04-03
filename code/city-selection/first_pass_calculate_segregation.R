@@ -147,7 +147,9 @@ flyways <- sf::st_transform(
   )
 )
 
-city_center$total_pop <- among_city_seg[[3]]$total_pop
+city_center$total_pop <- log(
+  among_city_seg[[3]]$total_pop
+)
 
 city_center_spatial <- sf::st_join(
   city_center_spatial,
@@ -156,6 +158,22 @@ city_center_spatial <- sf::st_join(
 
 city_center$flyway <- factor(city_center_spatial$NAME)
 
+# add on state as well so we can reduce sampling
+#  of states with high frequencies
+cities <- sf::read_sf(
+  "./data/top_250_cities/top_250_cities.shp"
+)
+
+city_center$state <- strsplit(
+  cities$NAME20,
+  ", "
+) |> 
+  sapply(
+    "[[",
+    2
+  )
+
+sort(table(city_center$state))
 
 sample_ward <- function(
     x,
@@ -220,11 +238,13 @@ sample_ward <- function(
   # calculate the inverse of this density to increase rare points
   inverse_density <- 1 / data_density$estimate
   
+  
   # convert to inclusion probability. Divide by sum and then multiply by
   #  number of samples we want.
   
-  inc_prob <- n * (inverse_density / sum(inverse_density))
-  
+  #inc_prob <- n * (inverse_density / sum(inverse_density))
+  inc_prob <- n * (inverse_density / 
+                     sum(inverse_density))
   # take sample, starting with all NA
   our_sample <- rep(
     NA,
@@ -275,9 +295,7 @@ sample_ward <- function(
   
 }
 
-city_center$total_pop <- log(
-  city_center$total_pop
-)
+
 
 
  my_sample <- sample_ward(
@@ -292,9 +310,7 @@ city_center$total_pop <- log(
  hist(city_center$seg[my_sample$row_indices])
  hist(city_center$total_pop[my_sample$row_indices])
  
- cities <- sf::read_sf(
-   "./data/top_250_cities/top_250_cities.shp"
- )
+
  
 sort(cities$NAME20[my_sample$row_indices])
 
@@ -322,6 +338,10 @@ tmp2 <- strsplit(
     FUN = "[[", 2
   )
 
+
+ack <- sf::st_distance(
+  city_center_spatial
+)
 
 
 # grep("polis", cities$NAME20)
