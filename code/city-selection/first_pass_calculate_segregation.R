@@ -2,7 +2,7 @@ library(sf)
 sf::sf_use_s2(FALSE)
 library(segregation)
 library(dplyr)
-library(ratSampling)
+library(BalancedSampling)
 
 # going from long/lat to utm crs
 longlat_to_utm <- function(longlat) {
@@ -60,6 +60,14 @@ for(year in 1:length(race)){
       weight = "estimate_aw",
       wide = TRUE
     )
+    
+    # add total population in too
+    tmp_pop <- tmp[!duplicated(tmp$cellID),] |> 
+      dplyr::group_by(city) |> 
+      dplyr::summarise(
+        total_pop = sum(total_pop)
+      )
+    among_city_seg[[year]]$total_pop <- tmp_pop$total_pop
 
     tmp_city <- split(
       tmp,
@@ -96,6 +104,9 @@ city_center <- lapply(
     x
   }
 )
+
+
+
 city_center <- matrix(
   unlist(city_center),
   ncol = 2,
@@ -118,11 +129,40 @@ city_center$city <- paste0(
   )
 )
 
+# assign migratory flyway to each city
+
+
+city_center_spatial <- sf::st_as_sf(
+  city_center,
+  coords = c("x", "y"),
+  crs = 4326
+)
+flyways <- sf::read_sf(
+  "./data/flyway_boundaries/Waterfowl_Flyways.shp"
+)
+flyways <- sf::st_transform(
+  flyways,
+  crs = sf::st_crs(
+    city_center_spatial
+  )
+)
+
+city_center$total_pop <- among_city_seg[[3]]$total_pop
+
+city_center_spatial <- sf::st_join(
+  city_center_spatial,
+  flyways
+)
+
+city_center$flyway <- factor(city_center_spatial$NAME)
+
+
 sample_ward <- function(
     x,
     n,
     coord_names,
     covar_names,
+    my_groups,
     seed = NULL
 ){
   x <- x[
@@ -214,9 +254,10 @@ sample_ward <- function(
     
     # collect sample based on multivariate
     #  inclusion probabilities
-    our_sample <- BalancedSampling::cube(
+    our_sample <- BalancedSampling::cubestratified(
       inc_prob,
-      cbind(x_coord, x_cov)
+      cbind(x_coord, x_cov),
+      integerStrata = as.numeric(my_groups)
     )[1:n]
     
     iter <- iter+1
@@ -234,23 +275,53 @@ sample_ward <- function(
   
 }
 
+city_center$total_pop <- log(
+  city_center$total_pop
+)
 
 
  my_sample <- sample_ward(
   x = city_center,
   n = 50,
   coord_names = c("x", "y"),
-  covar_names = c("seg", "seg_diff"),
+  covar_names = c("seg", "total_pop"),
+  my_groups = city_center$flyway,
   seed = 1800
 )
  
  hist(city_center$seg[my_sample$row_indices])
- hist(city_center$seg_diff[my_sample$row_indices])
+ hist(city_center$total_pop[my_sample$row_indices])
+ 
+ cities <- sf::read_sf(
+   "./data/top_250_cities/top_250_cities.shp"
+ )
+ 
 sort(cities$NAME20[my_sample$row_indices])
+
+
 
 plot(city_center$y ~ city_center$x)
 points(city_center$y[my_sample$row_indices] ~ city_center$x[my_sample$row_indices],
        pch = 19, col = "gray30")
+
+tmp <- sort(cities$NAME20[my_sample$row_indices])
+tmp <- strsplit(
+  tmp,
+  ","
+) |> 
+  sapply(
+    FUN = "[[", 2
+  )
+
+tmp2 <- sort(cities$NAME20)
+tmp2 <- strsplit(
+  tmp2,
+  ","
+) |> 
+  sapply(
+    FUN = "[[", 2
+  )
+
 
 
 # grep("polis", cities$NAME20)
