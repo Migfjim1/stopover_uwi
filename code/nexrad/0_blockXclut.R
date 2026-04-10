@@ -404,7 +404,7 @@ for (r in radar_list) {
     
     # --- Export to GIS formats ---
     # build output directory
-    out_dir <- paste0(base_dir, "/K", r, "/clutter/testmasks")
+    out_dir <- paste0(base_dir, "/K", r, "/clutter/masks")
     
     # create directories if they don't exist
     if (!dir.exists(out_dir)) {
