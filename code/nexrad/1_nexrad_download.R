@@ -1,5 +1,7 @@
 # run setup script to install necessary packages
 source("code/setup.R")
+on.exit(plan(sequential))  # had issue w/ parallel workers not shutting down, adding this to every parallel script
+terraOptions(tempdir = "/Volumes/malort2/tmp") # set a tmp folder in case it runs away 
 
 ############################################
 # USER SETTINGS
@@ -21,10 +23,12 @@ source("code/setup.R")
   # --- Create output folders if they don't exist ---
   if (!dir.exists(stopover_raw)) dir.create(stopover_raw, recursive = TRUE)
   
-  # Set number of workers for parallel execution (leave 1 core free)
-  n_workers <- parallel::detectCores() - 1
-  plan(multisession, workers = n_workers) # start the parallel multisession
-
+  parallel::detectCores() #check how many cores you have free
+  n_workers <- 20 # set cores you want to use - just make sure sum doesn't exceed number above 
+  plan(multisession, workers = n_workers)
+  
+  # set years you want to download
+  years <- c(2020)
 
 ############################################
 # SELECT ANALYSIS DATES
@@ -37,8 +41,6 @@ get_season <- function(date) {
   if (mmdd >= "08-15" & mmdd <= "11-15") return("fall")
   return(NA)
 }
-  
-years <- c(2019, 2020, 2021, 2022, 2023)
   
 date_list <- lapply(years, function(y) {
   spring <- seq(as.Date(paste0(y, "-03-15")), as.Date(paste0(y, "-06-15")), "day")
