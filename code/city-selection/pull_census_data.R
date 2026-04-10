@@ -46,7 +46,7 @@ if(open_urls){
 # load in a table of variables
 
 all_years <- c(
-  2015, 2019, 2023
+  2009, 2023
 )
 
 if(
@@ -116,7 +116,7 @@ counties <- sf::read_sf(
 )
 # read in spatial data, and reproject to counties crs
 cities <- sf::read_sf(
-  "./data/top_250_cities/top_250_cities.shp"
+  "./data/top_485_cities/top_485_cities.gpkg"
 )
   
 
@@ -155,7 +155,7 @@ my_results <- vector(
   length = length(all_years)
 )
 
-for(year in 1:length(all_years)){
+for(year in 2:length(all_years)){
   my_results[[year]] <- vector(
     "list",
     length = length(counties)
@@ -167,7 +167,7 @@ for(i in 1:length(counties)){
   while(longshot){
     # CT does not do counties for 2023 acs, 
     #  just regions
-    is_ct_2023 <- year == 3 &&
+    is_ct_2023 <- year == 2 &&
       names(counties)[i] == "CT"
     if(is_ct_2023){
       my_counties <- NULL

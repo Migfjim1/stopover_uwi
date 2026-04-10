@@ -8,11 +8,11 @@ sf::sf_use_s2(FALSE)
 
 # read in the top 250 cities
 cities <- sf::read_sf(
-  "./data/top_250_cities/top_250_cities.shp"
+  "./data/top_485_cities/top_485_cities.gpkg"
 )
 # read in the nexrad data
 nrd <- terra::rast(
-  "./data/top_250_cities/tigbound_nexrad_grid.tif"
+  "./data/top_485_cities/tigbound_nexrad_grid.tif"
 )
 
 cities <- sf::st_transform(
@@ -72,9 +72,8 @@ race_files <- lapply(
 
 # bind all the different states data together
 race_files <- list(
-  yr_2015 = dplyr::bind_rows(race_files[[1]]),
-  yr_2019 = dplyr::bind_rows(race_files[[2]]),
-  yr_2023 = dplyr::bind_rows(race_files[[3]])
+  yr_2009 = dplyr::bind_rows(race_files[[1]]),
+  yr_2023 = dplyr::bind_rows(race_files[[2]])
 )
 # get just the ones that intersect with Chicago
 
@@ -144,5 +143,5 @@ ppl_by_cell <- the_intersection |>
 
 saveRDS(
   results,
-  "./data/top_250_cities/top_250_race_raster.RDS"
+  "./data/top_485_cities/top_485_race_raster.RDS"
 )
