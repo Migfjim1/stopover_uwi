@@ -33,6 +33,9 @@ for (season in seasons)
       datetime = ymd_hms(datetime, tz = "UTC")
     )
   
+  # remove scans where weather >0.3
+  gam_df <- gam_df %>% filter(prop_clear > 0.7)
+  
   gam_df <- gam_df %>%
     group_by(sunset, sunrise) %>%
     mutate(samplingperiod = factor(cur_group_id())) %>%
@@ -326,15 +329,15 @@ for (season in seasons)
   peak_df <- peak_df %>%
     left_join(pred_df, by = "samplingperiod")
   
-  peak_dir <- paste0(gam_df_fold, "/peak")
-  
-  if (!dir.exists(peak_dir)) {
-    dir.create(peak_dir, recursive = TRUE)
-  }
+  # peak_dir <- paste0(gam_df_fold, "/peak")
+  # 
+  # if (!dir.exists(peak_dir)) {
+  #   dir.create(peak_dir, recursive = TRUE)
+  # }
   
   write.csv(
     peak_df,
-    paste0(gam_df_fold,"/peak/peak_df_",paste0(season), ".csv")
+    paste0(gam_df_fold,"/peak_df_",paste0(season), ".csv")
   )
   
   # CREATE PLOTS FOR VISUALIZING NIGHTLY PEAKS

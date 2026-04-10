@@ -16,7 +16,7 @@ packageLoad <- function(x) {
 }
 
 # create a string of package names 
-packages <- c('bioRad',
+packages <- c(#'bioRad',
               'corrplot',
               'data.table',
               'devtools',
@@ -24,6 +24,7 @@ packages <- c('bioRad',
               'elevatr',
               'foreign',
               'furrr',
+              'future',
               'geosphere',
               'ggplot2',
               'lubridate',

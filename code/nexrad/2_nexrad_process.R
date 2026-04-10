@@ -1,10 +1,14 @@
 # run setup script to install necessary packages
 source("code/setup.R")
 
+# loading from github for updated integrate_to_ppo function
+#devtools::install_github("adokter/bioRad", ref = "integrate_to_ppi_ground")
+
 # update docker
 update_docker(mistnet=TRUE)
-# set num of cores - and set plan to work in parallel 
-n_workers <- parallel::detectCores() - 20
+terraOptions(tempdir = "/Volumes/malort2/tmp")
+parallel::detectCores() #check how many cores you have free
+n_workers <- 10 # set cores you want to use - just make sure sum of all sessions doesn't exceed above 
 plan(multisession, workers = n_workers)
 
 #this is the raster that it extracts to
@@ -14,12 +18,11 @@ mltplry=4
 base_dir <- "/Volumes/malort2/stopover_uwi/data"
 radar_meta <- read.csv(paste0(base_dir, "/nexrad_site_list_with_utm.csv"))
 nexrad_dir <- paste0(base_dir, "/nexrad")
-raw_folder <- file.path(nexrad_dir, "KLOT/stopover/raw/2023/spring") # need to edit this to be more general
-city_id <- 16264 # set this based on the GEOID20 field in tig_df
+raw_folder <- file.path(nexrad_dir, "KLOT/stopover/raw") 
 
 # set parameters for forloop
 radar_sites <- c("KLOT")
-years <- c(2019, 2020, 2021, 2022, 2023)
+years <- c(2020)
 seasons <- c("spring", "fall")
 
 # run forloop
@@ -67,7 +70,7 @@ for (r in radar_sites) {
       radar_files <- radar_files[!grepl("_MDM", radar_files)]
       
       future_walk(radar_files, function(f) {
-        
+
         file_name <- basename(f)
         message("processing: ", r, " | ", yr, " | ", ssn, " | ", file_name)
         
@@ -78,6 +81,24 @@ for (r in radar_sites) {
             verbose = FALSE,
             mistnet_elevations = c(0.5, 1.5, 2.5, 3.5, 4.5)
           )
+          
+          # get weather layer
+          r1_terra <- rast(r1)  
+          # filt to mistnet_elevations (w/ WEATHER)
+          weather_scans <- Filter(function(s) "WEATHER" %in% names(s$params), mistnet_pvol$scans)
+          
+          #convert to spatial
+          weather_layers <- lapply(weather_scans, function(s) {
+            sp <- scan_to_spatial(s)
+            v  <- vect(sp)
+            v  <- project(v, crs(r1_terra))  # reproject to match r1_terra
+            r  <- rasterize(v, r1_terra, field = "WEATHER", fun = "max")
+            return(r)
+          })
+          
+          # combine and classify weather using 0.45 threshold
+          r_weather_raw <- do.call(mosaic, c(weather_layers, fun = "max"))
+          r_weather_binary <- ifel(r_weather_raw > 0.45, 1, 0)
           
           example_vp <- calculate_vp(
             f,
@@ -90,6 +111,11 @@ for (r in radar_sites) {
             example_vp,
             raster = r1
           )
+          
+          # # test
+          # length(my_corrected_ppi$data$eta_sum_to_VIR)
+          # sum(my_corrected_ppi$data$eta_sum_to_VIR >= 15, na.rm = TRUE)
+          # #
           
           my_corrected_ppi$data$Range_Correction_Filter <- ifelse(
             my_corrected_ppi$data$R > 10, -99, 1
@@ -113,9 +139,13 @@ for (r in radar_sites) {
           crs(r_eta) <- "+proj=longlat +datum=WGS84 +no_defs"
           crs(r_rcf) <- "+proj=longlat +datum=WGS84 +no_defs"
           
+          # reproject weather layer to match
+          r_weather <- project(r_weather_binary, r_eta)
+          r_weather <- resample(r_weather, r_eta, method = "near")
+          
           # combine and write
-          r_stack <- rast(list(r_eta, r_rcf))
-          names(r_stack) <- c("eta_sum", "rcf")
+          r_stack <- rast(list(r_eta, r_rcf, r_weather))
+          names(r_stack) <- c("eta_sum", "rcf", "weather")
           
           writeRaster(
             r_stack,
