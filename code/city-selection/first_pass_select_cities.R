@@ -1,4 +1,5 @@
 library(BalancedSampling)
+library(sf)
 
 city_center <- read.csv(
   "./data/top_485_cities/city_level_segregation.csv"
@@ -153,3 +154,16 @@ sort(table(city_center$state[my_sample$row_indices]))
 plot(city_center$y ~ city_center$x)
 points(city_center$y[my_sample$row_indices] ~ city_center$x[my_sample$row_indices],
        pch = 19, col = "gray30")
+
+# subset the 485 cities down to what we want
+#  to use.
+cities <- sf::read_sf(
+  "./data/top_485_cities/top_485_cities.gpkg"
+)
+
+cities <- cities[my_sample$row_indices,]
+
+sf::write_sf(
+  cities,
+  "./data/cities_for_analysis.gpkg"
+)
