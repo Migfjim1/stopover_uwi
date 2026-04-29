@@ -1,17 +1,22 @@
 # run setup script to install necessary packages
 source("code/setup.R")
 
+################################## parameters to set ##################################
+radar <- "KDTX"
+
+seasons <- c("spring", "fall")
+
 rf_model <- readRDS(
   "./data/rf_gam_classifier_good_vs_inspect.rds"
 )
 
-seasons <- c("spring", "fall")
+##########################################################################################
 
 for (season in seasons)
 {
   
   gam_df_fold <- file.path(
-    "/Volumes/malort2/stopover_uwi/data/nexrad/KLOT/stopover/dfs",
+    "/Volumes/malort2/stopover_uwi/data/nexrad", radar, "stopover/dfs",
     paste0(season)
   )
   
@@ -343,7 +348,7 @@ for (season in seasons)
   # CREATE PLOTS FOR VISUALIZING NIGHTLY PEAKS
   # plot data + save peak df
   out_folder <- file.path(
-    "/Volumes/malort2/stopover_uwi/data/nexrad/KLOT/stopover/plots",
+    "/Volumes/malort2/stopover_uwi/data/nexrad", radar, "stopover/plots",
     paste0(season)
   )
   

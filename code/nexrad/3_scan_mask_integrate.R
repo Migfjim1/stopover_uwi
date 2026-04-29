@@ -1,31 +1,36 @@
 source("code/setup.R")
 
-base_dir <- "/Volumes/malort2/stopover_uwi/data"
-out_dir  <- file.path(base_dir, "nexrad/KLOT/stopover/dfs")
+################################## parameters to set ##################################
+radar <- "KDTX"
+
+base_dir   <- "/Volumes/malort2/stopover_uwi/data"
+out_dir    <- file.path(base_dir, "nexrad", radar, "stopover/dfs")
 radar_meta <- read.csv(file.path(base_dir, "nexrad_site_list_with_utm.csv"))
 terraOptions(tempdir = "/Volumes/malort2/tmp")
 
 years   <- c("2019", "2020")
 seasons <- c("spring", "fall")
 
+# set num of workers
 parallel::detectCores()
-n_workers <- 10
+n_workers <- 15
 plan(multisession, workers = n_workers)
 
-# --- timezone for local night assignment ---
-local_tz <- "America/Chicago"
+# set up time zone based on lat/lon
+radar_3l <- substr(radar, 2, 4)
+radar_row <- radar_meta[radar_meta$SITE == radar_3l, ]
+local_tz <- tz_lookup_coords(
+  lat  = radar_row$LATITUDE_N,
+  lon  = radar_row$LONGITUDE_W,
+  method = "accurate"
+)
 
-# --- clipped mask paths (for eta/signal metrics) ---
-clipmask_path_2019 <- "/Volumes/malort2/stopover_uwi/data/nexrad/KLOT/clutter/masks/KLOT_100km_super_grid_clutter_quantiles_2019_clipped.gpkg"
-clipmask_path_2020 <- "/Volumes/malort2/stopover_uwi/data/nexrad/KLOT/clutter/masks/KLOT_100km_super_grid_clutter_quantiles_2020_clipped.gpkg"
+mask_dir <- file.path(base_dir, "nexrad", radar, "clutter/masks")
 
-# --- full mask paths (for coverage metrics) ---
-fullmask_path_2019 <- "/Volumes/malort2/stopover_uwi/data/nexrad/KLOT/clutter/masks/KLOT_100km_super_grid_clutter_quantiles_2019.gpkg"
-fullmask_path_2020 <- "/Volumes/malort2/stopover_uwi/data/nexrad/KLOT/clutter/masks/KLOT_100km_super_grid_clutter_quantiles_2020.gpkg"
+##########################################################################################
 
-process_file <- function(s, radar_meta, mask_path_2019, mask_path_2020,
-                         fullmask_path_2019, fullmask_path_2020,
-                         local_tz = "America/Chicago") {
+# wrote a function for grabbing relevant info from each scan
+process_scan <- function(s, radar_meta, mask_list, fullmask_list, local_tz = local_tz) {
   tryCatch({
     
     scan     <- rast(s)
@@ -33,21 +38,10 @@ process_file <- function(s, radar_meta, mask_path_2019, mask_path_2020,
     
     year <- substr(filename, 5, 8)
     
-    # --- clipped mask (for eta/signal metrics) ---
-    mask_v <- if (year == "2019") {
-      vect(mask_path_2019)
-    } else {
-      vect(mask_path_2020)
-    }
+    mask_v     <- vect(mask_list[[year]])
+    fullmask_v <- vect(fullmask_list[[year]])
     
-    # --- full mask (for coverage metrics only) ---
-    fullmask_v <- if (year == "2019") {
-      vect(fullmask_path_2019)
-    } else {
-      vect(fullmask_path_2020)
-    }
-    
-    # ---- Coverage metrics using FULL mask ----
+    # crop to full mask, grab metrics
     scan_full       <- crop(scan, fullmask_v)
     scan_full       <- mask(scan_full, fullmask_v)
     df_full         <- as.data.frame(scan_full)
@@ -55,7 +49,7 @@ process_file <- function(s, radar_meta, mask_path_2019, mask_path_2020,
     pixels_not_rain <- sum(df_full$weather != 1, na.rm = TRUE)
     prop_clear      <- pixels_not_rain / max_pixels
     
-    # ---- Signal metrics using CLIPPED mask ----
+    # crop to city mask, grab metrics
     scan_crop <- crop(scan, mask_v)
     scan_crop <- mask(scan_crop, mask_v)
     
@@ -74,7 +68,7 @@ process_file <- function(s, radar_meta, mask_path_2019, mask_path_2020,
     mean_eta   <- mean(df$eta_masked,   na.rm = TRUE)
     median_eta <- median(df$eta_masked, na.rm = TRUE)
     
-    # ---- Datetime / sunset logic ----
+    # datetime matching
     datetime <- as.POSIXct(
       paste0(substr(filename, 5, 12), substr(filename, 14, 19)),
       format = "%Y%m%d%H%M%S",
@@ -95,6 +89,7 @@ process_file <- function(s, radar_meta, mask_path_2019, mask_path_2020,
     lat       <- radar_loc$LATITUDE_N
     lon       <- radar_loc$LONGITUDE_W
     
+    # okay this was a whole thing - getting all times relative to nearest sunset event
     candidate_sunsets <- c(
       sunset(date_local - 1, lon, lat, tz = local_tz, force_tz = FALSE),
       sunset(date_local,     lon, lat, tz = local_tz, force_tz = FALSE),
@@ -131,10 +126,23 @@ process_file <- function(s, radar_meta, mask_path_2019, mask_path_2020,
   })
 }
 
+# create mask list for clipped nasks
+mask_list <- setNames(
+  lapply(years, function(y) st_read(file.path(mask_dir, paste0(radar, "_100km_super_grid_clutter_clipped_", y, ".gpkg")), quiet = TRUE)),
+  years
+)
+
+# create mask list for full (unclipped) masks
+fullmask_list <- setNames(
+  lapply(years, function(y) st_read(file.path(mask_dir, paste0(radar, "_100km_super_grid_clutter_", y, ".gpkg")), quiet = TRUE)),
+  years
+)
+
+# LOOPTY LOOP
 for (y in years) {
   for (season in seasons) {
     
-    season_dir <- file.path(base_dir, paste0("nexrad/KLOT/stopover/processed/", y, "/", season))
+    season_dir <- file.path(base_dir, "nexrad", radar, "stopover/processed", y, season)
     loop_files <- list.files(season_dir, pattern = "\\.tif$", recursive = TRUE, full.names = TRUE)
     
     if (length(loop_files) == 0) {
@@ -147,14 +155,12 @@ for (y in years) {
     
     gam_df <- future_map_dfr(
       loop_files,
-      process_file,
-      radar_meta         = radar_meta,
-      mask_path_2019     = clipmask_path_2019,
-      mask_path_2020     = clipmask_path_2020,
-      fullmask_path_2019 = fullmask_path_2019,
-      fullmask_path_2020 = fullmask_path_2020,
-      local_tz           = local_tz,
-      .options           = furrr_options(seed = TRUE)
+      process_scan,
+      radar_meta     = radar_meta,
+      mask_list     = mask_list,
+      fullmask_list = fullmask_list,
+      local_tz       = local_tz,
+      .options       = furrr_options(seed = TRUE)
     )
     
     write.csv(
