@@ -25,7 +25,7 @@ The data folder contains subfolders:
 - **nexrad_sample:** This is a sample data folder of 50 raw radar scans to be used in testing the processing script. 
 
 ## Recommended workflow 
-Given the large amounts of spatial data needed to produce stopover estimates (approx ~450GB per radar station), we have set up our workflow to store and run all intermediate files on an external hard drive. Thus, our file organization starts from a base 'data' folder stored on said external drive (see diagram below).
+Given the large amounts of spatial data needed to produce stopover estimates (approx ~450GB per radar station), we have set up our workflow to store and run all intermediate files on an external hard drive. Thus, our file organization starts from a base 'data' folder stored on said external drive (see diagram below). The nexrad scripts are numbered and written to be run sequentially (including writing necessary filepaths/folders). Note that data split into years and seasons at several points in the script and final output is written as spring and fall rasters that represent the average across all years interest at a the specied radar station. 
 
 *Bailey - For running sample data to test the processing script, we've included 50 raw radar scans in the repos data/nexrad_sample folder (it includes several subfolders to remain consistent with our workflow). If running multiple times, you will just need to take the raw files from the 'graveyard' and put the back in the 'spring' folder. 
 
