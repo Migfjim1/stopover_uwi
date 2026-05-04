@@ -2,22 +2,17 @@ source("code/setup.R")
 
 ################################## parameters to set ##################################
 # radar
-radar <- "KDTX"
+radar <- "KLOT"
 
 # set seasons
 seasons <- c("spring", "fall")
-base_dir <- file.path("/Volumes/malort2/stopover_uwi/data/nexrad", radar, "stopover/processed")
-
-# --- mask base directory ---
-mask_dir <- file.path("/Volumes/malort2/stopover_uwi/data/nexrad", radar, "clutter/masks")
-
+base_dir <- file.path("/Volumes/malort2/stopover_uwi/data/nexrad", radar)
 ##########################################################################################
-
 for (season in seasons) {
   
   peak_df <- read.csv(
     file.path(
-      "/Volumes/malort2/stopover_uwi/data/nexrad", radar, "stopover/dfs",
+      base_dir, "stopover/dfs",
       season,
       # "peak",
       paste0("peak_df_", season, ".csv")
@@ -36,7 +31,7 @@ for (season in seasons) {
     yr <- substr(f, 5, 8)
     
     tif_path <- file.path(
-      "/Volumes/malort2/stopover_uwi/data/nexrad", radar, "stopover/processed",
+      base_dir, "stopover/processed",
       yr,
       season,
       paste0(f, ".tif")
@@ -48,8 +43,9 @@ for (season in seasons) {
     
     eta <- r$eta_sum
     rcf <- r$rcf
+    estv <- r$estv
     
-    r_masked <- mask(eta, rcf == 1, maskvalues = 0)
+    r_masked <- mask(eta, (rcf != -99) & (estv != -99), maskvalues = FALSE)
     
     ras_list[[idx]] <- r_masked
     idx <- idx + 1
@@ -59,7 +55,7 @@ for (season in seasons) {
   eta_mean  <- app(ras_stack, mean, na.rm = TRUE)
   
   # load mask to crop to
-  mask_v <- vect(file.path(mask_dir, paste0(radar, "_100km_super_grid_clutter_clipped.gpkg")))
+  mask_v <- vect(file.path(base_dir, "clutter/masks", paste0(radar, "_100km_super_grid_clutter_clipped.gpkg")))
   
   eta_chi <- crop(eta_mean, mask_v) |> mask(mask_v)
   
@@ -70,25 +66,25 @@ for (season in seasons) {
   names(eta_chi) <- c("eta", "clutter", "pblock")
   
   eta_masked <- eta_chi[["eta"]]
-  eta_masked <- ifel(eta_chi[["clutter"]] == 1, NA, eta_masked)
+  eta_masked <- ifel(eta_chi[["clutter"]] == -99, NA, eta_masked)
   
   eta_chi2        <- c(eta_chi, eta_masked)
   names(eta_chi2) <- c("eta", "clutter", "blockage", "eta_masked")
   
   out_dir <- file.path(
-    "/Volumes/malort2/stopover_uwi/data/nexrad", radar, "stopover/averaged"
+    base_dir, "stopover/averaged"
   )
   dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
   
   writeRaster(
     eta_chi2,
     file.path(
-      "/Volumes/malort2/stopover_uwi/data/nexrad", radar, "stopover/averaged",
+      base_dir, "stopover/averaged",
       paste0("stopover_", radar,"_", season, ".tif")
     ),
     overwrite = TRUE
   )
 }
 out_dir <- file.path(
-  "/Volumes/malort2/stopover_uwi/data/nexrad", radar, "stopover/averaged"
+  base_dir, "stopover/averaged"
 )

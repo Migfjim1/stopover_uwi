@@ -1,19 +1,19 @@
 source("code/setup.R")
 
 ################################## parameters to set ##################################
-radar <- "KDTX"
+radar <- "KLOT"
 
 base_dir   <- "/Volumes/malort2/stopover_uwi/data"
 out_dir    <- file.path(base_dir, "nexrad", radar, "stopover/dfs")
 radar_meta <- read.csv(file.path(base_dir, "nexrad_site_list_with_utm.csv"))
 terraOptions(tempdir = "/Volumes/malort2/tmp")
 
-years   <- c("2019", "2020")
+years   <- c("2019", "2020", "2021", "2022", "2023") 
 seasons <- c("spring", "fall")
 
 # set num of workers
 parallel::detectCores()
-n_workers <- 15
+n_workers <- 10
 plan(multisession, workers = n_workers)
 
 # set up time zone based on lat/lon
@@ -46,7 +46,7 @@ process_scan <- function(s, radar_meta, mask_list, fullmask_list, local_tz = loc
     scan_full       <- mask(scan_full, fullmask_v)
     df_full         <- as.data.frame(scan_full)
     max_pixels      <- nrow(df_full)
-    pixels_not_rain <- sum(df_full$weather != 1, na.rm = TRUE)
+    pixels_not_rain <- sum(df_full$weather != -99, na.rm = TRUE)
     prop_clear      <- pixels_not_rain / max_pixels
     
     # crop to city mask, grab metrics
@@ -57,12 +57,12 @@ process_scan <- function(s, radar_meta, mask_list, fullmask_list, local_tz = loc
     pblock_r  <- rasterize(mask_v, scan_crop, field = "pblock")
     
     scan_crop        <- c(scan_crop, clutter_r, pblock_r)
-    names(scan_crop) <- c("eta", "rcf", "weather", "clutter", "pblock")
+    names(scan_crop) <- c("eta", "rcf", "estv", "weather", "clutter", "pblock")
     
     eta_masked       <- scan_crop[["eta"]]
-    eta_masked       <- ifel(scan_crop[["clutter"]] == 1, NA, eta_masked)
+    eta_masked <- ifel(scan_crop[["clutter"]] == -99 | scan_crop[["rcf"]] == -99 | scan_crop[["estv"]] == -99, NA, eta_masked)
     scan_crop        <- c(scan_crop, eta_masked)
-    names(scan_crop) <- c("eta", "rcf", "weather", "clutter", "pblock", "eta_masked")
+    names(scan_crop) <- c("eta", "rcf", "estv", "weather", "clutter", "pblock", "eta_masked")
     
     df         <- as.data.frame(scan_crop)
     mean_eta   <- mean(df$eta_masked,   na.rm = TRUE)

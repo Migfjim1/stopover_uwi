@@ -2,19 +2,19 @@
 source("code/setup.R")
 
 # for this script specifically, load bioRad package from github for updated integrate_to_ppi function
-devtools::install_github("adokter/bioRad", ref = "integrate_to_ppi_ground")
+#devtools::install_github("adokter/bioRad", ref = "integrate_to_ppi_ground")
 
 ################################## parameters to set ##################################
 # radar, years, seasons
 radar <- ("KLOT")
-years <- c(2019)
+years <- c(2019, 2020, 2021, 2022, 2023)
 seasons <- c("spring", "fall")
 
 # set up env
-base_dir <- "data" # set base data folder (ext drive) - FOR SAMPLE, USE PROJECT DATA FOLDER
+base_dir <- "/data" # set base data folder (ext drive) - FOR SAMPLE, USE PROJECT DATA FOLDER
 radar_meta <- read.csv(paste0(base_dir, "/nexrad_site_list_with_utm.csv"))
 #nexrad_dir <- paste0(base_dir, "/nexrad")
-### FOR SAMPLE, USE DIRECTORY BELOW ###
+### FOR SAMPLE, USE NEXRAD_DIR DIRECTORY BELOW ###
 nexrad_dir <- paste0(base_dir, "/nexrad_sample") 
 raw_folder <- file.path(nexrad_dir, radar, "stopover/raw") 
 
@@ -118,7 +118,7 @@ for (yr in years) {
             
             # combine and classify weather using 0.45 threshold
             r_weather_raw <- do.call(mosaic, c(weather_layers, fun = "max"))
-            r_weather_binary <- ifel(r_weather_raw > 0.45, 1, 0)
+            r_weather_binary <- ifel(r_weather_raw > 0.45, -99, 1)
             
             # calc vp
             example_vp <- calculate_vp(

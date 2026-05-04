@@ -16,7 +16,7 @@ terraOptions(tempdir = "/Volumes/malort2/tmp")
 
 ############ city-specific params ############ 
 radar_list <- c("LOT")
-clip_union    <- st_union(tig_shp[tig_shp$GEOID20 == "16264", ]) # you need to look up city GEOID20 in tig_df.csv
+clip_union    <- st_union(tig_shp[tig_shp$GEOID20 == "23824", ]) # you need to look up city GEOID20 in tig_df.csv
 fill_holes <- function(geom) {
   polys <- lapply(st_geometry(geom), function(g) {
     if (inherits(g, "MULTIPOLYGON")) {
@@ -148,7 +148,7 @@ write_clutter_masks <- function(clutter_sum, basegrid, clip_geom, out_dir, radar
           pclutterz >= 0.03 |
           meandbz >= 15 |
           is.na(meandbz),
-        1, 0))
+        -99, 1))
   
   # Join clutter flag to basegrid and reproject to WGS84
   base_clutter <- basegrid %>%

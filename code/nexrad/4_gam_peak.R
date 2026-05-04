@@ -2,21 +2,21 @@
 source("code/setup.R")
 
 ################################## parameters to set ##################################
-radar <- "KDTX"
+radar <- "KLOT"
 
+# set up env
+nexrad_dir <- "/Volumes/malort2/stopover_uwi/data/nexrad"
 seasons <- c("spring", "fall")
 
 rf_model <- readRDS(
-  "./data/rf_gam_classifier_good_vs_inspect.rds"
-)
-
+  "./data/rf_gam_classifier_good_vs_inspect.rds")
 ##########################################################################################
 
 for (season in seasons)
 {
   
   gam_df_fold <- file.path(
-    "/Volumes/malort2/stopover_uwi/data/nexrad", radar, "stopover/dfs",
+    nexrad_dir, radar, "stopover/dfs",
     paste0(season)
   )
   
