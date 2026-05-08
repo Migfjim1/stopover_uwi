@@ -29,7 +29,53 @@ Given the large amounts of spatial data needed to produce stopover estimates (ap
 
 *Bailey - For running sample data to test the processing script, we've included 50 raw radar scans in the repos data/nexrad_sample folder (it includes several subfolders to remain consistent with our workflow). If running multiple times, you will just need to take the raw files from the 'graveyard' and put the back in the 'spring' folder. 
 
-All scripts have been tested on Apple M2 Ultra (64 GB, Tahoe 26.4.1) R Version 2025.05.1+513 (2025.05.1+513). 
+All scripts have been tested on Apple M2 Ultra (64 GB, Tahoe 26.4.1) R Version 2025.05.1+513 (2025.05.1+513). Printed sessionInfo() below.
+
+```r
+sessionInfo()
+R version 4.5.1 (2025-06-13)
+Platform: aarch64-apple-darwin20
+Running under: macOS Tahoe 26.4.1
+
+Matrix products: default
+BLAS:   /System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libBLAS.dylib 
+LAPACK: /Library/Frameworks/R.framework/Versions/4.5-arm64/Resources/lib/libRlapack.dylib;  LAPACK version 3.12.1
+
+locale:
+[1] en_US.UTF-8/en_US.UTF-8/en_US.UTF-8/C/en_US.UTF-8/en_US.UTF-8
+
+time zone: America/Chicago
+tzcode source: internal
+
+attached base packages:
+[1] stats     graphics  grDevices utils     datasets  methods   base     
+
+other attached packages:
+ [1] zoo_1.8-14           webshot_0.5.5        vol2birdR_1.2.1      tidyr_1.3.2          tibble_3.3.1        
+ [6] terra_1.9-11         stringr_1.6.0        sf_1.1-0             rhdf5_2.54.1         RColorBrewer_1.1-3  
+[11] raster_3.6-32        sp_2.2-1             randomForest_4.7-1.2 radar_1.0.0          purrr_1.2.1         
+[16] patchwork_1.3.2      mgcv_1.9-3           nlme_3.1-168         mapview_2.11.4       lutz_0.3.2          
+[21] lubridate_1.9.5      ggplot2_4.0.2        geosphere_1.5-20     furrr_0.3.1          future_1.67.0       
+[26] foreign_0.8-90       elevatr_0.99.1       dplyr_1.2.0          devtools_2.4.5       usethis_3.2.1       
+[31] data.table_1.17.8    corrplot_0.95        bioRad_0.11.0.9000  
+
+loaded via a namespace (and not attached):
+ [1] tidyselect_1.2.1    farver_2.1.2        S7_0.2.1            fastmap_1.2.0       leaflet_2.2.3      
+ [6] promises_1.4.0      digest_0.6.39       timechange_0.4.0    mime_0.13           lifecycle_1.0.5    
+[11] ellipsis_0.3.2      magrittr_2.0.4      compiler_4.5.1      rlang_1.1.7         tools_4.5.1        
+[16] htmlwidgets_1.6.4   pkgbuild_1.4.8      classInt_0.4-11     pkgload_1.5.1       KernSmooth_2.23-26 
+[21] miniUI_0.1.2        withr_3.0.2         grid_4.5.1          stats4_4.5.1        urlchecker_1.0.1   
+[26] profvis_0.4.0       leafem_0.2.5        xtable_1.8-4        e1071_1.7-17        Rhdf5lib_1.32.0    
+[31] progressr_0.17.0    globals_0.18.0      scales_1.4.0        dichromat_2.0-0.1   cli_3.6.5          
+[36] generics_0.1.4      remotes_2.5.0       otel_0.2.0          rstudioapi_0.17.1   sessioninfo_1.2.3  
+[41] DBI_1.3.0           cachem_1.1.0        proxy_0.4-29        splines_4.5.1       assertthat_0.2.1   
+[46] parallel_4.5.1      base64enc_0.1-6     vctrs_0.7.2         Matrix_1.7-4        listenv_0.9.1      
+[51] crosstalk_1.2.2     units_1.0-1         glue_1.8.0          parallelly_1.45.1   codetools_0.2-20   
+[56] stringi_1.8.7       gtable_0.3.6        later_1.4.4         pillar_1.11.1       rhdf5filters_1.22.0
+[61] htmltools_0.5.9     satellite_1.0.6     R6_2.6.1            shiny_1.11.1        lattice_0.22-7     
+[66] png_0.1-9           memoise_2.0.1       httpuv_1.6.16       class_7.3-23        Rcpp_1.1.1         
+[71] fs_2.0.1            pkgconfig_2.0.3
+```
 
 ### 📁 Data Folder Structure
 ```text
