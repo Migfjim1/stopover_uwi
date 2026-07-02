@@ -1,5 +1,5 @@
 # run setup script to install necessary packages
-source("code/setup.R")
+source("../setup.R")
 
 # for this script specifically, load bioRad package from github for updated integrate_to_ppi function
 #devtools::install_github("adokter/bioRad", ref = "integrate_to_ppi_ground")
@@ -11,7 +11,7 @@ years <- c(2019, 2020, 2021, 2022, 2023)
 seasons <- c("spring", "fall")
 
 # set up env
-base_dir <- "/data" # set base data folder (ext drive) - FOR SAMPLE, USE PROJECT DATA FOLDER
+base_dir <- "../../data" # set base data folder (ext drive) - FOR SAMPLE, USE PROJECT DATA FOLDER
 radar_meta <- read.csv(paste0(base_dir, "/nexrad_site_list_with_utm.csv"))
 #nexrad_dir <- paste0(base_dir, "/nexrad")
 ### FOR SAMPLE, USE NEXRAD_DIR DIRECTORY BELOW ###
@@ -19,9 +19,9 @@ nexrad_dir <- paste0(base_dir, "/nexrad_sample")
 raw_folder <- file.path(nexrad_dir, radar, "stopover/raw") 
 
 # set tmp directory + set worker count
-terraOptions(tempdir = "/Volumes/malort2/tmp")
-parallel::detectCores() #check how many cores you have free
-n_workers <- 5 # set cores you want to use - just make sure sum of all sessions doesn't exceed above 
+terraOptions(tempdir = "/tmp")
+#parallel::detectCores() #check how many cores you have free
+n_workers <- as.numeric(Sys.getenv("SLURM_CPUS_PER_TASK")) # set cores you want to use - just make sure sum of all sessions doesn't exceed above 
 restart_every <- 20 # trying this because my computer keeps crashing
 
 #this is the raster that it extracts to
