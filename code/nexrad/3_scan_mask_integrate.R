@@ -1,7 +1,7 @@
 source("code/setup.R")
 
 ################################## parameters to set ##################################
-radar <- "KLOT"
+radar <- "KTLX"
 
 base_dir   <- "/Volumes/malort2/stopover_uwi/data"
 out_dir    <- file.path(base_dir, "nexrad", radar, "stopover/dfs")
@@ -42,16 +42,20 @@ process_scan <- function(s, radar_meta, mask_list, fullmask_list, local_tz = loc
     fullmask_v <- vect(fullmask_list[[year]])
     
     # crop to full mask, grab metrics
-    scan_full       <- crop(scan, fullmask_v)
-    scan_full       <- mask(scan_full, fullmask_v)
-    df_full         <- as.data.frame(scan_full)
-    max_pixels      <- nrow(df_full)
-    pixels_not_rain <- sum(df_full$weather != -99, na.rm = TRUE)
-    prop_clear      <- pixels_not_rain / max_pixels
+    # scan_full       <- crop(scan, fullmask_v)
+    # scan_full       <- mask(scan_full, fullmask_v)
+    # df_full         <- as.data.frame(scan_full)
+    # max_pixels      <- nrow(df_full)
+    # pixels_not_rain <- sum(df_full$weather != -99, na.rm = TRUE)
+    # prop_clear      <- pixels_not_rain / max_pixels
     
     # crop to city mask, grab metrics
     scan_crop <- crop(scan, mask_v)
     scan_crop <- mask(scan_crop, mask_v)
+    df_full         <- as.data.frame(scan_crop)
+    max_pixels      <- nrow(df_full)
+    pixels_not_rain <- sum(df_full$weather != -99, na.rm = TRUE)
+    prop_clear      <- pixels_not_rain / max_pixels
     
     clutter_r <- rasterize(mask_v, scan_crop, field = "clutter")
     pblock_r  <- rasterize(mask_v, scan_crop, field = "pblock")
@@ -60,7 +64,7 @@ process_scan <- function(s, radar_meta, mask_list, fullmask_list, local_tz = loc
     names(scan_crop) <- c("eta", "rcf", "estv", "weather", "clutter", "pblock")
     
     eta_masked       <- scan_crop[["eta"]]
-    eta_masked <- ifel(scan_crop[["clutter"]] == -99 | scan_crop[["rcf"]] == -99 | scan_crop[["estv"]] == -99, NA, eta_masked)
+    eta_masked <- ifel(scan_crop[["clutter"]] == -99 | scan_crop[["rcf"]] == -99 | scan_crop[["estv"]] == -99 | scan_crop[["weather"]] == -99, NA, eta_masked)
     scan_crop        <- c(scan_crop, eta_masked)
     names(scan_crop) <- c("eta", "rcf", "estv", "weather", "clutter", "pblock", "eta_masked")
     

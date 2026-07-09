@@ -2,7 +2,7 @@ source("code/setup.R")
 
 ################################## parameters to set ##################################
 # radar
-radar <- "KLOT"
+radar <- "KTLX"
 
 # set seasons
 seasons <- c("spring", "fall")
@@ -44,8 +44,9 @@ for (season in seasons) {
     eta <- r$eta_sum
     rcf <- r$rcf
     estv <- r$estv
+    weather <- r$weather
     
-    r_masked <- mask(eta, (rcf != -99) & (estv != -99), maskvalues = FALSE)
+    r_masked <- mask(eta, (rcf != -99) & (estv != -99) & (weather != -99), maskvalues = FALSE)
     
     ras_list[[idx]] <- r_masked
     idx <- idx + 1

@@ -1,21 +1,22 @@
+# for this script specifically, load bioRad package from github for updated integrate_to_ppi function
+devtools::install_github("adokter/bioRad", ref = "0f703a8bf8823271f6a2365f1132dffe21af6669")
+#pak::pkg_install("adokter/bioRad@0f703a8bf8823271f6a2365f1132dffe21af6669")
+
 # run setup script to install necessary packages
 source("code/setup.R")
 
-# for this script specifically, load bioRad package from github for updated integrate_to_ppi function
-#devtools::install_github("adokter/bioRad", ref = "integrate_to_ppi_ground")
-
 ################################## parameters to set ##################################
 # radar, years, seasons
-radar <- ("KLOT")
+radar <- ("KTLX")
 years <- c(2019, 2020, 2021, 2022, 2023)
 seasons <- c("spring", "fall")
 
 # set up env
-base_dir <- "/data" # set base data folder (ext drive) - FOR SAMPLE, USE PROJECT DATA FOLDER
+base_dir <- "/Volumes/malort2/stopover_uwi/data" # set base data folder (ext drive) - FOR SAMPLE, USE PROJECT DATA FOLDER
 radar_meta <- read.csv(paste0(base_dir, "/nexrad_site_list_with_utm.csv"))
-#nexrad_dir <- paste0(base_dir, "/nexrad")
+nexrad_dir <- paste0(base_dir, "/nexrad")
 ### FOR SAMPLE, USE NEXRAD_DIR DIRECTORY BELOW ###
-nexrad_dir <- paste0(base_dir, "/nexrad_sample") 
+#nexrad_dir <- paste0(base_dir, "/nexrad_sample") 
 raw_folder <- file.path(nexrad_dir, radar, "stopover/raw") 
 
 # set tmp directory + set worker count
@@ -120,7 +121,15 @@ for (yr in years) {
             r_weather_raw <- do.call(mosaic, c(weather_layers, fun = "max"))
             r_weather_binary <- ifel(r_weather_raw > 0.45, -99, 1)
             
-            # calc vp
+            # # calc vp - CO RADAR TOO HIGH, CHANGE n_layer
+            # example_vp <- calculate_vp(
+            #   f,
+            #   n_layer = 70,
+            #   h_layer = 50,
+            #   mistnet = TRUE
+            # )
+            
+            # calc vp - NON HIGH ALT RADARS
             example_vp <- calculate_vp(
               f,
               n_layer = 30,

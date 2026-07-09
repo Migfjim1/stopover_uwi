@@ -2,7 +2,7 @@
 source("code/setup.R")
 
 ################################## parameters to set ##################################
-radar <- "KLOT"
+radar <- "KTLX"
 
 # set up env
 nexrad_dir <- "/Volumes/malort2/stopover_uwi/data/nexrad"

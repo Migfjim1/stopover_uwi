@@ -9,14 +9,14 @@ nexrad_n  <- read.csv("data/nexrad_site_list_with_utm.csv") %>%
   filter(AGENCY%in%c("FAA","NWS","AFWA"))
 # set num of workers
 parallel::detectCores()
-n_workers <- 5
+n_workers <- 10
 plan(multisession, workers = n_workers)
 # set a tmp folder in case it starts running away
 terraOptions(tempdir = "/Volumes/malort2/tmp")
 
 ############ city-specific params ############ 
-radar_list <- c("LOT")
-clip_union    <- st_union(tig_shp[tig_shp$GEOID20 == "23824", ]) # you need to look up city GEOID20 in tig_df.csv
+radar_list <- c("TLX")
+clip_union    <- st_union(tig_shp[tig_shp$GEOID20 == "65080", ]) # you need to look up city GEOID20 in tig_df.csv
 fill_holes <- function(geom) {
   polys <- lapply(st_geometry(geom), function(g) {
     if (inherits(g, "MULTIPOLYGON")) {
