@@ -6,7 +6,7 @@ library(stringr)
 sf::sf_use_s2(FALSE)
 
 
-# read in the top 250 cities
+# read in the top 485 cities
 cities <- sf::read_sf(
   "./data/top_485_cities/top_485_cities.gpkg"
 )

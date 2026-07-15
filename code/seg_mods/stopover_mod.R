@@ -4,8 +4,12 @@ library(dplyr)
 library(brms)
 
 # load rasters of seg (predictor) and stopover (response)
-r_seg <- rast("data/seg_mods_data/chicago_seg.tif")
-r_stopover <- rast("data/seg_mods_data/fall_stopover_horton_chicago.tif")
+r_seg <- rast(
+  "data/seg_mods_data/chicago_seg.tif"
+)
+r_stopover <- rast(
+  "data/seg_mods_data/fall_stopover_horton_chicago.tif"
+)
 
 plot(r_stopover)
 
@@ -31,6 +35,10 @@ hist(model_df$stopover)
 model_df$log_seg <- log(model_df$seg)
 hist(model_df$log_seg, main = "log(seg)", xlab = "")
 
+model_df$seg_scaled <- scale(
+  model_df$seg
+)
+
 # should talk to mason about priors, my initial choices:
 # intercept prior centered = stopover mean (~150)
 # slope prior centered at 0
@@ -44,7 +52,7 @@ priors <- c(
 
 # model fit - hyperparameters adapted from previous models, can prob tune with diff warmup, iter, etc.
 fit <- brm(
-  stopover ~ log_seg,
+  stopover ~ seg_scaled,
   data   = model_df,
   family = gaussian(),
   prior  = priors,
