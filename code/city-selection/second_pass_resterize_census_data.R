@@ -80,9 +80,15 @@ matches <- lapply(
   )
 })
 
+
 matches <- do.call(rbind, matches)
 matches <- matches[-which(matches$city_name == "Canton, MS"),]
 
+write.csv(
+  matches,
+  "./data/seg_mods_data/covariates/nexrad_to_city_map.csv",
+  row.names = FALSE
+)
 if(nrow(matches) != length(nrd)){
   stop("Some raster files are either matching with multiple or too few cities.")
 }

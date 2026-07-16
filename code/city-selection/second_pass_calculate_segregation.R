@@ -188,3 +188,113 @@ write.csv(
   "./data/second_pass_seg_processing/city_level_segregation.csv",
   row.names = FALSE
 )
+
+# rasterize the segregation maps too
+city_map <- read.csv(
+  "./data/seg_mods_data/covariates/nexrad_to_city_map.csv"
+)
+
+
+# read in the tif files
+nrd_files <- list.files(
+  "./data/seg_mods_data/mj_output/",
+  pattern = "_spring\\.tif",
+  full.names = TRUE,
+  recursive = TRUE
+)
+
+nrd <- lapply(
+  nrd_files,
+  terra::rast
+)
+# name them
+names(nrd) <- sapply(
+  strsplit(
+    nrd_files,
+    "/"  
+  ),
+  "[[",
+  5
+)
+
+for(i in 1:nrow(city_map)){
+  one_raster <- nrd[[i]]
+  raster_name <- names(nrd)[i]
+  city_name <- city_map$city_name[
+    city_map$raster == raster_name
+  ]
+  seg_map_2009 <- seg_maps[[1]][[
+    which(city_center$city == city_name)
+  ]]
+  seg_map_2009$total_pop <- as.numeric(
+    seg_map_2009$total_pop
+  )
+  seg_map_2023 <- seg_maps[[2]][[
+    which(city_center$city == city_name)
+  ]]
+  seg_map_2023$total_pop <- as.numeric(
+    seg_map_2023$total_pop
+  )
+  total_pop_2009 <- terra::rasterize(
+    terra::vect(
+      seg_map_2009
+    ),
+    one_raster,
+    field = "total_pop"
+  )
+  seg_map_2009 <- terra::rasterize(
+    terra::vect(
+      seg_map_2009
+    ),
+    one_raster,
+    field = "ls"
+  )
+  total_pop_2023 <- terra::rasterize(
+    terra::vect(
+      seg_map_2023
+    ),
+    one_raster,
+    field = "total_pop"
+  )
+  seg_map_2023 <- terra::rasterize(
+    terra::vect(
+      seg_map_2023
+    ),
+    one_raster,
+    field = "ls"
+  )
+  terra::writeRaster(
+    total_pop_2009,
+    paste0(
+      "./data/seg_mods_data/covariates/total_population/2009/",
+      raster_name, ".tif"
+    ),
+    overwrite = TRUE
+  )
+  terra::writeRaster(
+    total_pop_2023,
+    paste0(
+      "./data/seg_mods_data/covariates/total_population/2023/",
+      raster_name, ".tif"
+    ),
+    overwrite = TRUE
+  )
+  terra::writeRaster(
+    seg_map_2009,
+    paste0(
+      "./data/seg_mods_data/covariates/segregation/2009/",
+      raster_name, ".tif"
+    ),
+    overwrite = TRUE
+  )
+  terra::writeRaster(
+    seg_map_2023,
+    paste0(
+      "./data/seg_mods_data/covariates/segregation/2023/",
+      raster_name, ".tif"
+    ),
+    overwrite = TRUE
+  )
+  
+}
+
