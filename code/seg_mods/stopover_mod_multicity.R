@@ -13,7 +13,6 @@ source(
   "./code/seg_mods/prep_multi_city.R"
 )
 
-
 # The priors
 priors <- c(
   prior(normal(0, 1), class = "b"),
