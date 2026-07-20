@@ -30,7 +30,7 @@ form <- bf(
     total_pop_gmc * seg_s+
     total_pop_gmc * total_pop_s+
     offset(log(openness)) +
-    (1 | city),
+    (1  + ls_gmc + total_pop_gmc || city),
   family = Gamma(link = "log")
 )
 
@@ -50,7 +50,7 @@ fit <- brm(
 
 saveRDS(
   fit,
-  "./results/spring_only_pilot.RDS"
+  "./results/spring_only_pilot_rirs.RDS"
 )
 # Spring or Fall analysis?
 spring <- FALSE
@@ -77,7 +77,7 @@ form <- bf(
     total_pop_gmc * seg_s+
     total_pop_gmc * total_pop_s+
     offset(log(openness)) +
-    (1 | city),
+    (1  + ls_gmc + total_pop_gmc || city),
   family = Gamma(link = "log")
 )
 
@@ -96,7 +96,7 @@ fit <- brm(
 
 saveRDS(
   fit,
-  "./results/fall_only_pilot.RDS"
+  "./results/fall_only_pilot_rirs.RDS"
 )
 
 
@@ -144,7 +144,7 @@ form <- bf(
     total_pop_gmc * seg_s *season+
     total_pop_gmc * total_pop_s *season+
     offset(log(openness)) +
-    (1 | city),
+    (1  + ls_gmc + total_pop_gmc || city),
   family = Gamma(link = "log")
 )
 
@@ -163,8 +163,9 @@ fit <- brm(
 
 saveRDS(
   fit,
-  "./results/spring_fall_pilot.RDS"
+  "./results/spring_fall_pilot_rirs.RDS"
 )
+
 
 # run same sets of checks/summary yada yada
 # summarize, plot model
