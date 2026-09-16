@@ -15,8 +15,8 @@ plan(multisession, workers = n_workers)
 terraOptions(tempdir = "/Volumes/malort2/tmp")
 
 ############ city-specific params ############ 
-radar_list <- c("TLX")
-clip_union    <- st_union(tig_shp[tig_shp$GEOID20 == "65080", ]) # you need to look up city GEOID20 in tig_df.csv
+radar_list <- c("VTX")
+clip_union    <- st_union(tig_shp[tig_shp$GEOID20 == "51445", ]) # you need to look up city GEOID20 in tig_df.csv
 fill_holes <- function(geom) {
   polys <- lapply(st_geometry(geom), function(g) {
     if (inherits(g, "MULTIPOLYGON")) {

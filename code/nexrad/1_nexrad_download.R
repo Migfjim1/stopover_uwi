@@ -3,7 +3,7 @@ source("code/setup.R")
 
 ################################## parameters to set ##################################
 # radar of interest
-radar       <- "TLX"
+radar       <- "VTX"
 
 # set directories + workers
 filestart   <- "/Volumes/malort2/stopover_uwi/data/nexrad"     # base folder containing NEXRAD data structure

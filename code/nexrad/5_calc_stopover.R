@@ -2,7 +2,7 @@ source("code/setup.R")
 
 ################################## parameters to set ##################################
 # radar
-radar <- "KTLX"
+radar <- "KVTX"
 
 # set seasons
 seasons <- c("spring", "fall")

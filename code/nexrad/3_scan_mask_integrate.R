@@ -1,7 +1,7 @@
 source("code/setup.R")
 
 ################################## parameters to set ##################################
-radar <- "KTLX"
+radar <- "KVTX"
 
 base_dir   <- "/Volumes/malort2/stopover_uwi/data"
 out_dir    <- file.path(base_dir, "nexrad", radar, "stopover/dfs")

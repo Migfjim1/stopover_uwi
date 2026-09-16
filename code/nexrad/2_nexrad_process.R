@@ -1,13 +1,9 @@
-# for this script specifically, load bioRad package from github for updated integrate_to_ppi function
-devtools::install_github("adokter/bioRad", ref = "0f703a8bf8823271f6a2365f1132dffe21af6669")
-#pak::pkg_install("adokter/bioRad@0f703a8bf8823271f6a2365f1132dffe21af6669")
-
 # run setup script to install necessary packages
 source("code/setup.R")
 
 ################################## parameters to set ##################################
 # radar, years, seasons
-radar <- ("KTLX")
+radar <- ("KVTX")
 years <- c(2019, 2020, 2021, 2022, 2023)
 seasons <- c("spring", "fall")
 
