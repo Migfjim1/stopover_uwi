@@ -1,10 +1,14 @@
 # run setup script to install necessary packages
 source("code/setup.R")
 
-################################## parameters to set ##################################
+###################################################################################################
+# set city with GEOID20 - this should be the only thing you have to change from now on!
+geoid20 <- 62677
+###################################################################################################
+
 # set base directory
-base_dir   <- "/Volumes/malort2/stopover_uwi/data/nexrad"   
-tig_shp      <- st_read("/Volumes/malort2/stopover_uwi/data/city_select/city_bounds/tl_2025_us_uac20.shp")
+base_dir   <- "/Volumes/malort2/stopover_uwi/data/nexrad_grnd_corr"   
+tig_shp      <- st_read("data/cities_for_analysis.gpkg")
 nexrad_n  <- read.csv("data/nexrad_site_list_with_utm.csv") %>%
   filter(AGENCY%in%c("FAA","NWS","AFWA"))
 # set num of workers
@@ -15,8 +19,13 @@ plan(multisession, workers = n_workers)
 terraOptions(tempdir = "/Volumes/malort2/tmp")
 
 ############ city-specific params ############ 
-radar_list <- c("VTX")
-clip_union    <- st_union(tig_shp[tig_shp$GEOID20 == "51445", ]) # you need to look up city GEOID20 in tig_df.csv
+## check correct city ##
+city_row   <- tig_shp[tig_shp$GEOID20 == geoid20, ]
+print(unique(na.omit(c(city_row$NAME20)))) # check the city is correct
+
+radar_list <- unique(na.omit(c(city_row$radar1)))
+clip_union <- st_union(city_row)
+
 fill_holes <- function(geom) {
   polys <- lapply(st_geometry(geom), function(g) {
     if (inherits(g, "MULTIPOLYGON")) {

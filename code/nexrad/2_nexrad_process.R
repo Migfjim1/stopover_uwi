@@ -2,27 +2,39 @@
 source("code/setup.R")
 
 ################################## parameters to set ##################################
+# set city with GEOID20 - this should be the only thing you have to change from now on!
+geoid20 <- 62677
+
+# read metadata sheet
+tig_meta <- read.csv("data/tig_nexrad_metadata.csv")
+city_row <- tig_meta[tig_meta$GEOID20 == geoid20, ]
+print(unique(na.omit(c(city_row$NAME20)))) # check the city is correct
+
 # radar, years, seasons
-radar <- ("KVTX")
-years <- c(2019, 2020, 2021, 2022, 2023)
+radar   <- paste0("K", unique(na.omit(city_row$radar1)))
+years   <- c(2019, 2020, 2021, 2022, 2023)
 seasons <- c("spring", "fall")
+### FOR SAMPLE, USE NEXRAD_DIR DIRECTORY BELOW ###
+#nexrad_dir <- paste0(base_dir, "/nexrad_sample") 
 
 # set up env
 base_dir <- "/Volumes/malort2/stopover_uwi/data" # set base data folder (ext drive) - FOR SAMPLE, USE PROJECT DATA FOLDER
 radar_meta <- read.csv(paste0(base_dir, "/nexrad_site_list_with_utm.csv"))
 nexrad_dir <- paste0(base_dir, "/nexrad")
-### FOR SAMPLE, USE NEXRAD_DIR DIRECTORY BELOW ###
-#nexrad_dir <- paste0(base_dir, "/nexrad_sample") 
-raw_folder <- file.path(nexrad_dir, radar, "stopover/raw") 
 
-# set tmp directory + set worker count
-terraOptions(tempdir = "/Volumes/malort2/tmp")
-parallel::detectCores() #check how many cores you have free
-n_workers <- 5 # set cores you want to use - just make sure sum of all sessions doesn't exceed above 
-restart_every <- 20 # trying this because my computer keeps crashing
+# set tmp directory (everything temp goes here, including the parallel workers) + set worker count
+tmp_dir <- "/Volumes/malort2/tmp"
+dir.create(tmp_dir, recursive = TRUE, showWarnings = FALSE)
+Sys.setenv(TMPDIR = tmp_dir)            # set BEFORE workers start so their tempdir() lands here too
+terraOptions(tempdir = tmp_dir)
+raster::rasterOptions(tmpdir = tmp_dir)
+debug_one <- FALSE                      # TRUE = run the first file sequentially with a real traceback, then stop
+parallel::detectCores() # check how many cores you have free
+n_workers     <- 5      # just make sure sum of all sessions doesn't exceed above
+restart_every <- 20     # files per chunk; workers restart between chunks
 
-#this is the raster that it extracts to
-mltplry=4
+# output raster resolution multiplier
+mltplry <- 4
 #############################################################################################
 
 # grab radar meta data from csv

@@ -1,9 +1,15 @@
 # run setup script to install necessary packages
 source("code/setup.R")
 
-################################## parameters to set ##################################
-# radar of interest
-radar       <- "VTX"
+###################################################################################################
+# set city with GEOID20 - this should be the only thing you have to change from now on!
+geoid20 <- 62677
+
+# read metadata sheet
+tig_meta <- read.csv("data/tig_nexrad_metadata.csv")
+city_row <- tig_meta[tig_meta$GEOID20 == geoid20, ]
+print(unique(na.omit(c(city_row$NAME20)))) # check the city is correct
+radar <- unique(na.omit(c(city_row$radar1)))
 
 # set directories + workers
 filestart   <- "/Volumes/malort2/stopover_uwi/data/nexrad"     # base folder containing NEXRAD data structure

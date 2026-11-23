@@ -2,9 +2,16 @@
 source("code/setup.R")
 
 ################################## parameters to set ##################################
-radar <- "KVTX"
+# set city with GEOID20 - this should be the only thing you have to change from now on!
+geoid20 <- 62677
+
+# read metadata sheet
+tig_meta <- read.csv("data/tig_nexrad_metadata.csv")
+city_row <- tig_meta[tig_meta$GEOID20 == geoid20, ]
+print(unique(na.omit(c(city_row$NAME20)))) # check the city is correct
 
 # set up env
+radar <- paste0("K", unique(na.omit(city_row$radar1)))
 nexrad_dir <- "/Volumes/malort2/stopover_uwi/data/nexrad"
 seasons <- c("spring", "fall")
 
@@ -40,6 +47,10 @@ for (season in seasons)
   
   # remove scans where weather >0.3
   gam_df <- gam_df %>% filter(prop_clear > 0.7)
+  
+  # restrict to -1 to 1.5 hours after sunset
+  gam_df <- gam_df %>%
+    filter(hour_after_sunset >= -1 & hour_after_sunset <= 1.5)
   
   gam_df <- gam_df %>%
     group_by(sunset, sunrise) %>%

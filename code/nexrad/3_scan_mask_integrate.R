@@ -1,8 +1,15 @@
 source("code/setup.R")
 
 ################################## parameters to set ##################################
-radar <- "KVTX"
+# set city with GEOID20 - this should be the only thing you have to change from now on!
+geoid20 <- 62677
 
+# read metadata sheet
+tig_meta <- read.csv("data/tig_nexrad_metadata.csv")
+city_row <- tig_meta[tig_meta$GEOID20 == geoid20, ]
+print(unique(na.omit(c(city_row$NAME20)))) # check the city is correct
+
+radar <- paste0("K", unique(na.omit(city_row$radar1)))
 base_dir   <- "/Volumes/malort2/stopover_uwi/data"
 out_dir    <- file.path(base_dir, "nexrad", radar, "stopover/dfs")
 radar_meta <- read.csv(file.path(base_dir, "nexrad_site_list_with_utm.csv"))
