@@ -7,7 +7,7 @@ geoid20 <- 62677
 ###################################################################################################
 
 # set base directory
-base_dir   <- "/Volumes/malort2/stopover_uwi/data/nexrad_grnd_corr"   
+base_dir   <- "/Volumes/malort2/stopover_uwi/data/nexrad"   
 tig_shp      <- st_read("data/cities_for_analysis.gpkg")
 nexrad_n  <- read.csv("data/nexrad_site_list_with_utm.csv") %>%
   filter(AGENCY%in%c("FAA","NWS","AFWA"))
